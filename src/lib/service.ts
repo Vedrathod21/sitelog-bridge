@@ -123,7 +123,9 @@ export class SiteLogService {
 
   constructor(options: { seedDemo?: boolean; storePath?: string | null } = {}) {
     const seedDemo = options.seedDemo ?? true;
-    const isVercel = Boolean(process.env.VERCEL);
+    const isVercel = Boolean(
+      process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME,
+    );
     this.storePath =
       options.storePath === null
         ? null
@@ -150,7 +152,12 @@ export class SiteLogService {
 
   getStorageMode(): string {
     if (!this.storePath) return 'in-memory';
-    if (process.env.VERCEL && !process.env.SITELOG_DATA_PATH) return 'vercel-ephemeral-tmp';
+    if (
+      (process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME) &&
+      !process.env.SITELOG_DATA_PATH
+    ) {
+      return 'vercel-ephemeral-tmp';
+    }
     return 'local-json-atomic';
   }
 
