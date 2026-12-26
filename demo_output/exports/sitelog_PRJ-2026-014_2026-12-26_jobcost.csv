@@ -1,0 +1,6 @@
+ProjectID,ProjectName,CostCode,CostCodeDescription,WorkDate,EmployeeID,EmployeeName,Hours,PayType,Classification
+PRJ-2026-014,Downtown Commercial Tower,01-100,General Conditions / Supervision,2026-12-26,E001,James Rivera,8.00,regular,Foreman
+PRJ-2026-014,Downtown Commercial Tower,03-100,Concrete Formwork,2026-12-26,E002,Maria Santos,8.00,regular,Carpenter
+PRJ-2026-014,Downtown Commercial Tower,03-200,Reinforcing Steel,2026-12-26,E003,Omar Khan,8.00,regular,Laborer
+PRJ-2026-014,Downtown Commercial Tower,26-000,Electrical,2026-12-26,E004,Lisa Chen,8.00,regular,Electrician
+PRJ-2026-014,Downtown Commercial Tower,03-300,Cast-in-Place Concrete,2026-12-26,E005,Derek Brooks,8.00,regular,Laborer

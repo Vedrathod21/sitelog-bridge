@@ -1,0 +1,6 @@
+EmployeeID,EmployeeName,WorkDate,ProjectID,ProjectName,CostCode,CostCodeDescription,HoursRegular,HoursOT,HoursDT,TotalHours,PayType,Classification,Notes,Status,Source,EntryID,ApprovedBy
+E001,James Rivera,2026-12-26,PRJ-2026-014,Downtown Commercial Tower,01-100,General Conditions / Supervision,8.00,0.00,0.00,8.00,regular,Foreman,,approved,paper_photo,b3d09743,James Rivera
+E002,Maria Santos,2026-12-26,PRJ-2026-014,Downtown Commercial Tower,03-100,Concrete Formwork,8.00,0.00,0.00,8.00,regular,Carpenter,,approved,paper_photo,4b9e3c2a,James Rivera
+E003,Omar Khan,2026-12-26,PRJ-2026-014,Downtown Commercial Tower,03-200,Reinforcing Steel,6.00,2.00,0.00,8.00,regular,Laborer,,approved,paper_photo,1cbeae33,James Rivera
+E004,Lisa Chen,2026-12-26,PRJ-2026-014,Downtown Commercial Tower,26-000,Electrical,8.00,0.00,0.00,8.00,regular,Electrician,,approved,paper_photo,9fccb3f9,James Rivera
+E005,Derek Brooks,2026-12-26,PRJ-2026-014,Downtown Commercial Tower,03-300,Cast-in-Place Concrete,8.00,0.00,0.00,8.00,regular,Laborer,,approved,paper_photo,e226335f,James Rivera

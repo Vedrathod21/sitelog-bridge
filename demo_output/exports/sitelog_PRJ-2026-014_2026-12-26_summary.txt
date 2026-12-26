@@ -1,0 +1,32 @@
+SITELOG BRIDGE — SAME-DAY FIELD EXPORT
+Cloud Dynasty | Beyond Boundaries. Beyond Time.
+==================================================
+Project      : Downtown Commercial Tower (PRJ-2026-014)
+Date         : 2026-12-26
+Superintendent: James Rivera
+Weather      : Sunny
+Crew Hours   : 40.0
+Entries      : 5
+Status       : approved
+Source       : paper_photo
+
+Work Performed:
+Safety: Toolbox talk completed. No incidents.
+
+Delays / Issues:
+Delays: Concrete truck delayed 45 min due to traffic.
+
+Safety Notes:
+(none)
+
+Time Entries:
+  James Rivera (E001) | 01-100 | R:8.0 OT:0.0 DT:0.0 | 8.0h
+  Maria Santos (E002) | 03-100 | R:8.0 OT:0.0 DT:0.0 | 8.0h
+  Omar Khan (E003) | 03-200 | R:6.0 OT:2.0 DT:0.0 | 8.0h
+  Lisa Chen (E004) | 26-000 | R:8.0 OT:0.0 DT:0.0 | 8.0h
+  Derek Brooks (E005) | 03-300 | R:8.0 OT:0.0 DT:0.0 | 8.0h
+
+Files generated:
+  - sitelog_PRJ-2026-014_2026-12-26_payroll.csv
+  - sitelog_PRJ-2026-014_2026-12-26_jobcost.csv
+  - sitelog_PRJ-2026-014_2026-12-26_dailylog.json
