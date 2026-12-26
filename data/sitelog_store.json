@@ -23,7 +23,7 @@
       "target_end_date": "",
       "progress_pct": 0,
       "notes": "Seeded from original SITELOG BRIDGE demo dataset (Vedrathod21/sitelog-bridge).",
-      "created_at": "2026-12-26T09:11:52.710Z"
+      "created_at": "2026-12-26T12:51:35.374Z"
     }
   ],
   "milestones": [],
@@ -181,7 +181,7 @@
   ],
   "logs": [
     {
-      "log_id": "2375b8cb",
+      "log_id": "LOG-DEMO-014",
       "project_id": "PRJ-2026-014",
       "project_name": "Downtown Commercial Tower",
       "log_date": "2026-12-26",
@@ -197,7 +197,7 @@
       "superintendent": "James Rivera",
       "entries": [
         {
-          "entry_id": "caa4a707",
+          "entry_id": "ENT-DEMO-014-1",
           "employee_id": "E001",
           "employee_name": "James Rivera",
           "project_id": "PRJ-2026-014",
@@ -213,15 +213,15 @@
           "classification": "Foreman",
           "status": "approved",
           "source": "paper_photo",
-          "created_at": "2026-12-26T09:11:52.713Z",
+          "created_at": "2026-12-26T12:51:35.378Z",
           "approved_by": "James Rivera",
-          "approved_at": "2026-12-26T09:11:52.714Z",
+          "approved_at": "2026-12-26T12:51:35.379Z",
           "total_hours": 8,
           "confidence": null,
           "review_flagged": false
         },
         {
-          "entry_id": "5e333088",
+          "entry_id": "ENT-DEMO-014-2",
           "employee_id": "E002",
           "employee_name": "Maria Santos",
           "project_id": "PRJ-2026-014",
@@ -237,15 +237,15 @@
           "classification": "Carpenter",
           "status": "approved",
           "source": "paper_photo",
-          "created_at": "2026-12-26T09:11:52.713Z",
+          "created_at": "2026-12-26T12:51:35.378Z",
           "approved_by": "James Rivera",
-          "approved_at": "2026-12-26T09:11:52.714Z",
+          "approved_at": "2026-12-26T12:51:35.379Z",
           "total_hours": 8,
           "confidence": null,
           "review_flagged": false
         },
         {
-          "entry_id": "eccdb2f0",
+          "entry_id": "ENT-DEMO-014-3",
           "employee_id": "E003",
           "employee_name": "Omar Khan",
           "project_id": "PRJ-2026-014",
@@ -261,15 +261,15 @@
           "classification": "Laborer",
           "status": "approved",
           "source": "paper_photo",
-          "created_at": "2026-12-26T09:11:52.713Z",
+          "created_at": "2026-12-26T12:51:35.378Z",
           "approved_by": "James Rivera",
-          "approved_at": "2026-12-26T09:11:52.714Z",
+          "approved_at": "2026-12-26T12:51:35.379Z",
           "total_hours": 8,
           "confidence": null,
           "review_flagged": false
         },
         {
-          "entry_id": "0e1bd579",
+          "entry_id": "ENT-DEMO-014-4",
           "employee_id": "E004",
           "employee_name": "Lisa Chen",
           "project_id": "PRJ-2026-014",
@@ -285,15 +285,15 @@
           "classification": "Electrician",
           "status": "approved",
           "source": "paper_photo",
-          "created_at": "2026-12-26T09:11:52.713Z",
+          "created_at": "2026-12-26T12:51:35.378Z",
           "approved_by": "James Rivera",
-          "approved_at": "2026-12-26T09:11:52.714Z",
+          "approved_at": "2026-12-26T12:51:35.379Z",
           "total_hours": 8,
           "confidence": null,
           "review_flagged": false
         },
         {
-          "entry_id": "48a27554",
+          "entry_id": "ENT-DEMO-014-5",
           "employee_id": "E005",
           "employee_name": "Derek Brooks",
           "project_id": "PRJ-2026-014",
@@ -309,9 +309,9 @@
           "classification": "Laborer",
           "status": "approved",
           "source": "paper_photo",
-          "created_at": "2026-12-26T09:11:52.713Z",
+          "created_at": "2026-12-26T12:51:35.378Z",
           "approved_by": "James Rivera",
-          "approved_at": "2026-12-26T09:11:52.714Z",
+          "approved_at": "2026-12-26T12:51:35.379Z",
           "total_hours": 8,
           "confidence": null,
           "review_flagged": false
@@ -319,10 +319,11 @@
       ],
       "status": "approved",
       "source": "paper_photo",
-      "created_at": "2026-12-26T09:11:52.713Z",
+      "created_at": "2026-12-26T12:51:35.378Z",
       "paper_image_path": null,
       "ocr_raw_text": "DAILY SITE LOG\nProject: Downtown Commercial Tower  Job# PRJ-2026-014\nDate: 12/26/2026\nWeather: Clear / Sunny  62F\nSuperintendent: James Rivera\n\nWork Performed:\nContinued formwork on Level 3. Placed reinforcing steel for columns C12-C18.\nElectrical rough-in started on Level 2 mechanical room.\n\nCrew Hours:\nJames Rivera     8.0   01-100\nMaria Santos     8.0   03-100\nOmar Khan        6.0  2.0OT  03-200\nLisa Chen        8.0   26-000\nDerek Brooks     8.0   03-300\n\nDelays: Concrete truck delayed 45 min due to traffic.\nSafety: Toolbox talk completed. No incidents.",
-      "ocr_doc_id": "5dde886c",
+      "ocr_doc_id": "DOC-DEMO-014",
+      "client_request_id": null,
       "total_crew_hours": 40
     }
   ],
@@ -331,7 +332,7 @@
   "materials": [],
   "ocr_documents": [
     {
-      "doc_id": "5dde886c",
+      "doc_id": "DOC-DEMO-014",
       "sha256_hash": "2dd22ddf432a665b8472171275a6daea82e6acd1ce2966a80eaf0f2b1251e290",
       "filename": "pasted_paper_log.txt",
       "mime_type": "text/plain",
@@ -340,112 +341,44 @@
       "raw_text": "DAILY SITE LOG\nProject: Downtown Commercial Tower  Job# PRJ-2026-014\nDate: 12/26/2026\nWeather: Clear / Sunny  62F\nSuperintendent: James Rivera\n\nWork Performed:\nContinued formwork on Level 3. Placed reinforcing steel for columns C12-C18.\nElectrical rough-in started on Level 2 mechanical room.\n\nCrew Hours:\nJames Rivera     8.0   01-100\nMaria Santos     8.0   03-100\nOmar Khan        6.0  2.0OT  03-200\nLisa Chen        8.0   26-000\nDerek Brooks     8.0   03-300\n\nDelays: Concrete truck delayed 45 min due to traffic.\nSafety: Toolbox talk completed. No incidents.",
       "overall_confidence": null,
       "flagged_fields": [],
-      "linked_log_id": "2375b8cb",
+      "linked_log_id": "LOG-DEMO-014",
       "corrections": [],
-      "created_at": "2026-12-26T09:11:52.714Z"
+      "created_at": "2026-12-26T12:51:35.379Z"
     }
   ],
-  "export_history": [
-    {
-      "export_id": "fc9e971a",
-      "log_id": "2375b8cb",
-      "project_id": "PRJ-2026-014",
-      "template_id": "standard_payroll",
-      "format": "pdf",
-      "filename": "sitelog_PRJ-2026-014_2026-12-26_dossier.pdf",
-      "idempotency_key": "12ca39abff1db94e",
-      "record_count": 5,
-      "status": "completed",
-      "exported_by": "Super Admin",
-      "exported_at": "2026-12-26T12:39:30.889Z",
-      "error_message": null
-    },
-    {
-      "export_id": "a6f25f44",
-      "log_id": "2375b8cb",
-      "project_id": "PRJ-2026-014",
-      "template_id": "standard_payroll",
-      "format": "docx",
-      "filename": "sitelog_PRJ-2026-014_2026-12-26_dossier.docx",
-      "idempotency_key": "26ee1a2f707307da",
-      "record_count": 5,
-      "status": "completed",
-      "exported_by": "Super Admin",
-      "exported_at": "2026-12-26T12:39:30.818Z",
-      "error_message": null
-    },
-    {
-      "export_id": "d757866e",
-      "log_id": "2375b8cb",
-      "project_id": "PRJ-2026-014",
-      "template_id": "standard_payroll",
-      "format": "xlsx",
-      "filename": "sitelog_PRJ-2026-014_2026-12-26.xlsx",
-      "idempotency_key": "3e9c8099fda37ed7",
-      "record_count": 5,
-      "status": "completed",
-      "exported_by": "Super Admin",
-      "exported_at": "2026-12-26T12:39:30.442Z",
-      "error_message": null
-    },
-    {
-      "export_id": "6d13bbd4",
-      "log_id": "2375b8cb",
-      "project_id": "PRJ-2026-014",
-      "template_id": "standard_payroll",
-      "format": "xlsx",
-      "filename": "sitelog_PRJ-2026-014_2026-12-26.xlsx",
-      "idempotency_key": "3e9c8099fda37ed7",
-      "record_count": 5,
-      "status": "completed",
-      "exported_by": "Super Admin",
-      "exported_at": "2026-12-26T09:12:02.845Z",
-      "error_message": null
-    }
-  ],
+  "export_history": [],
   "integration_sync_logs": [],
   "audit_events": [
     {
-      "audit_id": "cca8d965",
-      "timestamp": "2026-12-26T09:19:13.908Z",
-      "actor_name": "Super Admin",
-      "actor_role": "super_admin",
-      "action": "download_backup",
-      "entity_type": "system",
-      "entity_id": "backup",
-      "project_id": null,
-      "summary": "Generated workspace JSON backup snapshot (1 logs, 1 projects)."
-    },
-    {
-      "audit_id": "3715d8db",
-      "timestamp": "2026-12-26T09:11:52.714Z",
+      "audit_id": "7414b994",
+      "timestamp": "2026-12-26T12:51:35.379Z",
       "actor_name": "System Seed",
       "actor_role": "super_admin",
       "action": "seed_demo",
       "entity_type": "daily_log",
-      "entity_id": "2375b8cb",
+      "entity_id": "LOG-DEMO-014",
       "project_id": "PRJ-2026-014",
       "summary": "Initialized workspace with original SITELOG BRIDGE PRJ-2026-014 demo log (no fabricated rates or incidents)."
     },
     {
-      "audit_id": "237a8c0e",
-      "timestamp": "2026-12-26T09:11:52.714Z",
+      "audit_id": "087fbd09",
+      "timestamp": "2026-12-26T12:51:35.379Z",
       "actor_name": "James Rivera",
       "actor_role": "superintendent",
       "action": "approve_log",
       "entity_type": "daily_log",
-      "entity_id": "2375b8cb",
+      "entity_id": "LOG-DEMO-014",
       "project_id": "PRJ-2026-014",
-      "summary": "Approved log #2375b8cb (40h) as James Rivera."
+      "summary": "Approved log #LOG-DEMO-014 (40h) as James Rivera."
     },
     {
-      "audit_id": "7987ec0e",
-      "timestamp": "2026-12-26T09:11:52.714Z",
+      "audit_id": "b616431f",
+      "timestamp": "2026-12-26T12:51:35.379Z",
       "actor_name": "System Seed",
       "actor_role": "super_admin",
       "action": "ingest_paper_text",
       "entity_type": "daily_log",
-      "entity_id": "2375b8cb",
+      "entity_id": "LOG-DEMO-014",
       "project_id": "PRJ-2026-014",
       "summary": "Ingested paper text via heuristic parser (5 entries)."
     }

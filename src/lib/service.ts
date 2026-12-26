@@ -695,12 +695,12 @@ export class SiteLogService {
     }
 
     const logId = typeof incoming.log_id === 'string' ? incoming.log_id.trim() : '';
-    if (!logId || logId.length > 60 || /[\\/\0]|\.\./.test(logId)) {
+    if (!logId || logId.length > 60 || /[\s\\/\0]|\.\./.test(logId)) {
       throw createValidationError('Invalid log_id in hydration payload');
     }
 
     const projectId = typeof incoming.project_id === 'string' ? incoming.project_id.trim() : '';
-    if (!projectId || projectId.length > 40 || /[\\/\0]|\.\./.test(projectId)) {
+    if (!projectId || projectId.length > 40 || /[\s\\/\0]|\.\./.test(projectId)) {
       throw createValidationError('Invalid project_id reference in hydration payload');
     }
 
@@ -732,7 +732,7 @@ export class SiteLogService {
         throw createValidationError('Invalid time entry in hydration payload');
       }
       const entryId = typeof rawEntry.entry_id === 'string' ? rawEntry.entry_id.trim() : '';
-      if (!entryId || entryId.length > 60 || /[\\/\0]|\.\./.test(entryId)) {
+      if (!entryId || entryId.length > 60 || /[\s\\/\0]|\.\./.test(entryId)) {
         throw createValidationError('Invalid entry_id in hydration payload');
       }
       if (seenEntryIds.has(entryId)) continue;

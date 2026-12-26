@@ -290,6 +290,16 @@ export default function App() {
                 ...mergedLogs,
               ];
               setLogs(mergedLogs);
+              try {
+                const freshDash = await api.getDashboard({
+                  project_id: pf || undefined,
+                  date_from: df || undefined,
+                  date_to: dt || undefined,
+                });
+                if (freshDash?.metrics) setMetrics(freshDash.metrics);
+              } catch {
+                // non-fatal dashboard refresh
+              }
             } catch {
               // ignore hydration fallback error
             }

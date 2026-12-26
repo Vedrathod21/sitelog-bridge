@@ -542,7 +542,7 @@ app.post('/api/logs/ingest', requirePermission('logs:write'), (req, res) => {
 
 app.post('/api/logs/hydrate', requireAnyPermission('logs:write', 'exports:run'), (req, res) => {
   try {
-    const safeIdRegex = /^[^\s\\/\0]+$/;
+    const safeIdRegex = /^(?!.*\.\.)[^\s\\/\0]+$/;
     const payTypeEnum = z.enum(['regular', 'overtime', 'doubletime', 'double_time', 'prevailing', 'travel']);
     const entrySchema = z.object({
       entry_id: z.string().trim().min(1).max(60).regex(safeIdRegex, 'Invalid entry_id'),

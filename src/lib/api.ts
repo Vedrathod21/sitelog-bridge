@@ -99,7 +99,7 @@ function isSafeId(val: unknown, maxLen: number): val is string {
     typeof val === 'string' &&
     val.trim().length > 0 &&
     val.trim().length <= maxLen &&
-    !/[\\/\0]|\.\./.test(val)
+    !/[\s\\/\0]|\.\./.test(val)
   );
 }
 
@@ -162,7 +162,15 @@ function normalizeAndCompactLog(candidate: unknown): DailyLog | null {
       hours_regular: reg,
       hours_ot: ot,
       hours_dt: dt,
-      pay_type: e.pay_type || 'regular',
+      pay_type:
+        e.pay_type === 'overtime' ||
+        e.pay_type === 'doubletime' ||
+        e.pay_type === 'prevailing' ||
+        e.pay_type === 'travel'
+          ? e.pay_type
+          : String(e.pay_type || '') === 'double_time'
+            ? 'doubletime'
+            : 'regular',
       notes: String(e.notes ?? '').slice(0, 500),
       classification: String(e.classification ?? '').slice(0, 80),
       status: e.status || 'draft',
