@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const apiDir = path.join(rootDir, 'api');
-const outFile = path.join(apiDir, 'index.mjs');
+const outFile = path.join(apiDir, 'index.js');
 
 fs.mkdirSync(apiDir, { recursive: true });
 
