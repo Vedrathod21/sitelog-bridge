@@ -74,9 +74,24 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.headers || {}),
     },
   });
-  const data = await res.json().catch(() => ({}));
+  const rawText = await res.text();
+  let data: { error?: string } = {};
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as { error?: string };
+    } catch {
+      const snippet = rawText
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 160);
+      if (snippet && !res.ok) {
+        data = { error: `${snippet} (${res.status})` };
+      }
+    }
+  }
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+    throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data as T;
 }

@@ -12,5 +12,5 @@
     "jsx": "react-jsx",
     "strict": true
   },
-  "include": ["src", "server.ts", "api"]
+  "include": ["src", "server.ts"]
 }

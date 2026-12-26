@@ -1264,5 +1264,36 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found' });
 });
 
+// JSON error boundary for Express middleware/runtime failures (e.g., malformed JSON, 413)
+app.use(
+  (
+    err: Error & { status?: number; statusCode?: number; code?: string },
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const status =
+      typeof err?.status === 'number'
+        ? err.status
+        : typeof err?.statusCode === 'number'
+          ? err.statusCode
+          : 500;
+    console.error('[SITELOG MIDDLEWARE]', req.method, req.originalUrl, err?.message || err);
+    if (req.originalUrl.startsWith('/api') || req.headers.accept?.includes('application/json')) {
+      res.status(status >= 400 && status < 600 ? status : 500).json({
+        error: err?.message || 'Unexpected server error',
+        code: err?.code || undefined,
+      });
+      return;
+    }
+    res.status(status >= 400 && status < 600 ? status : 500).send('Unexpected server error');
+  },
+);
+
 export { app, service };
 export default app;
+
