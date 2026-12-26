@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import {
   DEFAULT_PAYROLL_POLICY,
   DEFAULT_WORKERS,
@@ -30,7 +33,6 @@ import {
 } from '../src/lib/integrations.ts';
 import { SiteLogService } from '../src/lib/service.ts';
 import { suggestCostCodes } from '../src/lib/costCodeSuggest.ts';
-import { app } from '../src/serverApp.ts';
 import {
   api,
   clearRememberedLogs,
@@ -331,6 +333,10 @@ async function run() {
   assert.equal(svc.listAuditEvents()[0]?.action, 'hydrate_log_merge');
 
   // 16. Live Express HTTP routes: RBAC enforcement + all 8 export download kinds + hydration
+  const prevDataPath = process.env.SITELOG_DATA_PATH;
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitelog-verify-'));
+  process.env.SITELOG_DATA_PATH = path.join(tempDir, 'sitelog_store.json');
+  const { app } = await import('../src/serverApp.ts');
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -484,6 +490,12 @@ async function run() {
     }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevDataPath === undefined) {
+      delete process.env.SITELOG_DATA_PATH;
+    } else {
+      process.env.SITELOG_DATA_PATH = prevDataPath;
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 
   // 17. Client localStorage cache resilience, SSR safety, Content-Disposition parsing & 404 single retry

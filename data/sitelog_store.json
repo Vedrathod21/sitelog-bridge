@@ -347,6 +347,48 @@
   ],
   "export_history": [
     {
+      "export_id": "fc9e971a",
+      "log_id": "2375b8cb",
+      "project_id": "PRJ-2026-014",
+      "template_id": "standard_payroll",
+      "format": "pdf",
+      "filename": "sitelog_PRJ-2026-014_2026-12-26_dossier.pdf",
+      "idempotency_key": "12ca39abff1db94e",
+      "record_count": 5,
+      "status": "completed",
+      "exported_by": "Super Admin",
+      "exported_at": "2026-12-26T12:39:30.889Z",
+      "error_message": null
+    },
+    {
+      "export_id": "a6f25f44",
+      "log_id": "2375b8cb",
+      "project_id": "PRJ-2026-014",
+      "template_id": "standard_payroll",
+      "format": "docx",
+      "filename": "sitelog_PRJ-2026-014_2026-12-26_dossier.docx",
+      "idempotency_key": "26ee1a2f707307da",
+      "record_count": 5,
+      "status": "completed",
+      "exported_by": "Super Admin",
+      "exported_at": "2026-12-26T12:39:30.818Z",
+      "error_message": null
+    },
+    {
+      "export_id": "d757866e",
+      "log_id": "2375b8cb",
+      "project_id": "PRJ-2026-014",
+      "template_id": "standard_payroll",
+      "format": "xlsx",
+      "filename": "sitelog_PRJ-2026-014_2026-12-26.xlsx",
+      "idempotency_key": "3e9c8099fda37ed7",
+      "record_count": 5,
+      "status": "completed",
+      "exported_by": "Super Admin",
+      "exported_at": "2026-12-26T12:39:30.442Z",
+      "error_message": null
+    },
+    {
       "export_id": "6d13bbd4",
       "log_id": "2375b8cb",
       "project_id": "PRJ-2026-014",
@@ -361,6 +403,7 @@
       "error_message": null
     }
   ],
+  "integration_sync_logs": [],
   "audit_events": [
     {
       "audit_id": "cca8d965",
