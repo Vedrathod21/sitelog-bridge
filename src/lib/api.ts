@@ -75,6 +75,7 @@ interface CachedLogEnvelope {
 
 const knownLogs = new Map<string, CachedLogEnvelope>();
 const inflightHydrations = new Map<string, Promise<boolean>>();
+let lastSerializedStorage: string | null = null;
 
 function getSafeStorage(): Storage | null {
   if (typeof window === 'undefined') return null;
@@ -226,11 +227,14 @@ function writeKnownLogsToStorage(storage: Storage | null) {
     const compact = Array.from(knownLogs.values()).slice(-MAX_REMEMBERED_LOGS);
     if (compact.length === 0) {
       storage.removeItem(KNOWN_LOGS_KEY);
+      lastSerializedStorage = null;
     } else {
-      storage.setItem(KNOWN_LOGS_KEY, JSON.stringify(compact));
+      const serialized = JSON.stringify(compact);
+      storage.setItem(KNOWN_LOGS_KEY, serialized);
+      lastSerializedStorage = serialized;
     }
   } catch {
-    // ignore storage quota or restricted-context errors
+    // ignore storage quota or restricted-context errors; in-memory Map stays authoritative
   }
 }
 
@@ -244,7 +248,13 @@ function loadKnownLogsFromStorage() {
   } catch {
     return;
   }
-  if (!raw) return;
+  if (!raw) {
+    lastSerializedStorage = null;
+    return;
+  }
+  if (raw === lastSerializedStorage) {
+    return;
+  }
 
   const now = Date.now();
   let dirty = false;
@@ -253,9 +263,11 @@ function loadKnownLogsFromStorage() {
     if (!Array.isArray(parsed)) {
       knownLogs.clear();
       storage.removeItem(KNOWN_LOGS_KEY);
+      lastSerializedStorage = null;
       return;
     }
 
+    lastSerializedStorage = raw;
     knownLogs.clear();
     for (const item of parsed) {
       const maybeEnvelope = item as Partial<CachedLogEnvelope> | null;
@@ -303,6 +315,7 @@ function loadKnownLogsFromStorage() {
 
 export function clearRememberedLogs() {
   knownLogs.clear();
+  lastSerializedStorage = null;
   const storage = getSafeStorage();
   if (storage) {
     try {
@@ -469,14 +482,65 @@ async function tryHydrate(logId: string): Promise<boolean> {
   return promise;
 }
 
+function injectLogSnapshotIntoInit(init: RequestInit | undefined, snapshot: DailyLog): RequestInit | null {
+  const method = (init?.method || 'GET').toUpperCase();
+  if (method !== 'POST' && method !== 'PATCH' && method !== 'DELETE') {
+    return null;
+  }
+  let payload: Record<string, unknown> = {};
+  if (typeof init?.body === 'string' && init.body.trim()) {
+    try {
+      const parsed = JSON.parse(init.body) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return null;
+      }
+      payload = parsed as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  } else if (init?.body !== undefined && init?.body !== null) {
+    return null;
+  }
+  return {
+    ...init,
+    method,
+    body: JSON.stringify({ ...payload, log_snapshot: snapshot }),
+  };
+}
+
 async function requestLogScoped<T>(logId: string, url: string, init?: RequestInit): Promise<T> {
   try {
     return await request<T>(url, init);
   } catch (err) {
-    if (err instanceof ApiError && err.status === 404 && (await tryHydrate(logId))) {
-      return await request<T>(url, init);
+    if (!(err instanceof ApiError && err.status === 404)) {
+      throw err;
     }
-    throw err;
+    const cached = getRememberedLog(logId);
+    if (!cached) {
+      throw err;
+    }
+
+    // Atomic single-request retry with inline log_snapshot prevents cross-instance 404s on Vercel
+    const withSnapshot = injectLogSnapshotIntoInit(init, cached);
+    if (withSnapshot) {
+      return await request<T>(url, withSnapshot);
+    }
+
+    // For GET requests, hydrate and retry up to 2 times in case serverless routing hits a sibling instance
+    let lastErr: unknown = err;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const ok = await tryHydrate(logId);
+      if (!ok) break;
+      try {
+        return await request<T>(url, init);
+      } catch (retryErr) {
+        if (!(retryErr instanceof ApiError && retryErr.status === 404)) {
+          throw retryErr;
+        }
+        lastErr = retryErr;
+      }
+    }
+    throw lastErr;
   }
 }
 
@@ -712,16 +776,34 @@ export const api = {
     if (res?.log) rememberLogs([res.log]);
     return res;
   },
-  previewExport: (logId: string, templateId: ExportTemplateId = 'standard_payroll') =>
-    requestLogScoped<{
-      bundle: ExportBundle;
-      issues: string[];
-      template_id: ExportTemplateId;
-      template_csv: { filename: string; csv: string };
-    }>(
-      logId,
-      `/api/logs/${encodeURIComponent(logId)}/export/preview?template=${encodeURIComponent(templateId)}`,
-    ),
+  previewExport: async (logId: string, templateId: ExportTemplateId = 'standard_payroll') => {
+    const url = `/api/logs/${encodeURIComponent(logId)}/export/preview?template=${encodeURIComponent(templateId)}`;
+    try {
+      return await request<{
+        bundle: ExportBundle;
+        issues: string[];
+        template_id: ExportTemplateId;
+        template_csv: { filename: string; csv: string };
+      }>(url);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 404)) {
+        throw err;
+      }
+      const cached = getRememberedLog(logId);
+      if (!cached) {
+        throw err;
+      }
+      return await request<{
+        bundle: ExportBundle;
+        issues: string[];
+        template_id: ExportTemplateId;
+        template_csv: { filename: string; csv: string };
+      }>(`/api/logs/${encodeURIComponent(logId)}/export/preview`, {
+        method: 'POST',
+        body: JSON.stringify({ template_id: templateId, log_snapshot: cached }),
+      });
+    }
+  },
   exportLog: async (
     logId: string,
     template_id: ExportTemplateId = 'standard_payroll',
@@ -745,18 +827,32 @@ export const api = {
     templateId: ExportTemplateId,
     fallbackFilename: string,
   ): Promise<{ blob: Blob; filename: string; contentType: string }> => {
-    const url = `/api/logs/${encodeURIComponent(logId)}/export/${encodeURIComponent(kind)}?template=${encodeURIComponent(templateId)}`;
-    const doFetch = () =>
-      fetch(url, {
-        credentials: 'include',
-        headers: {
-          'x-sitelog-role': activeRole,
-          'x-sitelog-actor': activeActorName,
-        },
-      });
-    let res = await doFetch();
-    if (res.status === 404 && (await tryHydrate(logId))) {
-      res = await doFetch();
+    const getUrl = `/api/logs/${encodeURIComponent(logId)}/export/${encodeURIComponent(kind)}?template=${encodeURIComponent(templateId)}`;
+    let res = await fetch(getUrl, {
+      credentials: 'include',
+      headers: {
+        'x-sitelog-role': activeRole,
+        'x-sitelog-actor': activeActorName,
+      },
+    });
+    if (res.status === 404) {
+      const cached = getRememberedLog(logId);
+      if (cached) {
+        // Single-request atomic POST carries log_snapshot directly to whichever Vercel instance handles the export
+        res = await fetch(
+          `/api/logs/${encodeURIComponent(logId)}/export/${encodeURIComponent(kind)}`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-sitelog-role': activeRole,
+              'x-sitelog-actor': activeActorName,
+            },
+            body: JSON.stringify({ template_id: templateId, log_snapshot: cached }),
+          },
+        );
+      }
     }
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok) {
@@ -783,7 +879,7 @@ export const api = {
     }
     if (kind !== 'report' && contentType.includes('text/html')) {
       throw new ApiError(
-        `Export route ${url} returned HTML instead of ${kind} file. Check server deployment.`,
+        `Export route ${getUrl} returned HTML instead of ${kind} file. Check server deployment.`,
         502,
       );
     }

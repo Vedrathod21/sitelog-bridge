@@ -436,7 +436,7 @@ async function run() {
     });
     assert.equal(foremanExportRes.status, 403, 'Foreman without exports:run must receive 403 on export download');
 
-    // End-to-end live HTTP 404 -> /api/logs/hydrate -> single retry -> 200 download
+    // End-to-end live HTTP 404 -> atomic POST with log_snapshot -> 200 download (no cross-instance race)
     const origLiveWindow = (globalThis as { window?: unknown }).window;
     const origLiveFetch = globalThis.fetch;
     try {
@@ -460,7 +460,7 @@ async function run() {
       const liveCalls: string[] = [];
       globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
         const rawUrl = String(input);
-        liveCalls.push(rawUrl);
+        liveCalls.push(`${init?.method ?? 'GET'} ${rawUrl}`);
         const fullUrl = rawUrl.startsWith('/') ? `${baseUrl}${rawUrl}` : rawUrl;
         return origLiveFetch(fullUrl, init);
       }) as typeof fetch;
@@ -474,10 +474,82 @@ async function run() {
       );
       assert.equal(liveDl.filename, 'sitelog_PRJ-2026-014_2026-12-26_adp_template.csv');
       assert.deepEqual(liveCalls, [
-        '/api/logs/LOG-REMOTE-404-TEST/export/payroll?template=adp_workforce',
-        '/api/logs/hydrate',
-        '/api/logs/LOG-REMOTE-404-TEST/export/payroll?template=adp_workforce',
+        'GET /api/logs/LOG-REMOTE-404-TEST/export/payroll?template=adp_workforce',
+        'POST /api/logs/LOG-REMOTE-404-TEST/export/payroll',
       ]);
+
+      // Cold-instance atomic POST snapshot routes (preview, PDF, approve) and RBAC enforcement
+      const coldLogId = 'LOG-COLD-INSTANCE-TEST';
+      const coldSnapshot = {
+        ...demoLog,
+        log_id: coldLogId,
+        project_id: 'PRJ-2026-014',
+        project_name: 'Downtown Commercial Tower',
+        status: 'draft',
+        entries: demoLog.entries.slice(0, 2),
+      };
+
+      const viewerColdRes = await origLiveFetch(`${baseUrl}/api/logs/${coldLogId}/export/pdf`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-sitelog-role': 'viewer',
+          'x-sitelog-actor': 'Read Only Viewer',
+        },
+        body: JSON.stringify({ template_id: 'standard_payroll', log_snapshot: coldSnapshot }),
+      });
+      assert.equal(viewerColdRes.status, 403, 'Viewer must not hydrate or export via POST log_snapshot');
+
+      const coldPreviewRes = await origLiveFetch(`${baseUrl}/api/logs/${coldLogId}/export/preview`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-sitelog-role': 'super_admin',
+          'x-sitelog-actor': 'Workspace Admin',
+        },
+        body: JSON.stringify({ template_id: 'standard_payroll', log_snapshot: coldSnapshot }),
+      });
+      assert.equal(coldPreviewRes.status, 200, 'Cold-instance POST export preview with log_snapshot must return 200');
+
+      const coldPdfId = 'LOG-COLD-PDF-TEST';
+      const coldPdfRes = await origLiveFetch(`${baseUrl}/api/logs/${coldPdfId}/export/pdf`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-sitelog-role': 'payroll_manager',
+          'x-sitelog-actor': 'Payroll Lead',
+        },
+        body: JSON.stringify({
+          template_id: 'standard_payroll',
+          log_snapshot: { ...coldSnapshot, log_id: coldPdfId },
+        }),
+      });
+      assert.equal(coldPdfRes.status, 200, 'Cold-instance POST PDF export with log_snapshot must return 200');
+      const coldPdfBytes = Buffer.from(await coldPdfRes.arrayBuffer());
+      assert.equal(
+        coldPdfBytes.subarray(0, 5).toString('ascii'),
+        '%PDF-',
+        'Cold-instance PDF export must return valid PDF magic bytes',
+      );
+
+      const coldApproveId = 'LOG-COLD-APPROVE-TEST';
+      const coldApproveRes = await origLiveFetch(`${baseUrl}/api/logs/${coldApproveId}/approve`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-sitelog-role': 'super_admin',
+          'x-sitelog-actor': 'Workspace Admin',
+        },
+        body: JSON.stringify({
+          approver_name: 'R. Alvarez',
+          override_warnings: true,
+          log_snapshot: { ...coldSnapshot, log_id: coldApproveId },
+        }),
+      });
+      assert.equal(coldApproveRes.status, 200, 'Cold-instance POST approve with log_snapshot must return 200');
+      const coldApproveJson = (await coldApproveRes.json()) as { log: { status: string; log_id: string } };
+      assert.equal(coldApproveJson.log.log_id, coldApproveId);
+      assert.equal(coldApproveJson.log.status, 'approved');
     } finally {
       globalThis.fetch = origLiveFetch;
       if (origLiveWindow === undefined) {
@@ -564,24 +636,26 @@ async function run() {
     assert.ok((recovered.ocr_raw_text?.length ?? 0) <= 2000, 'Cached OCR text must be compacted');
     assert.equal(recovered.paper_image_path, null, 'Data URI must be stripped from compact cache');
 
-    // Mock fetch: first download 404 -> hydrate once -> retry download once -> 200 with filename
+    // Mock fetch: first GET download 404 -> atomic POST with log_snapshot -> 200 with filename
     const calls: string[] = [];
+    let postedSnapshotLogId: string | undefined;
     let attempt = 0;
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      calls.push(url);
-      if (url.includes('/export/xlsx') && attempt === 0) {
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${url}`);
+      if (method === 'GET' && url.includes('/export/xlsx') && attempt === 0) {
         attempt += 1;
         return new Response(JSON.stringify({ error: 'Daily log not found' }), {
           status: 404,
           headers: { 'content-type': 'application/json' },
         });
       }
-      if (url === '/api/logs/hydrate') {
-        return new Response(JSON.stringify({ log: recovered, issues: [] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
+      if (method === 'POST' && url === `/api/logs/${demoLog.log_id}/export/xlsx`) {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+          log_snapshot?: { log_id?: string };
+        };
+        postedSnapshotLogId = parsed.log_snapshot?.log_id;
       }
       return new Response('PK\u0003\u0004excel-bytes', {
         status: 200,
@@ -595,10 +669,10 @@ async function run() {
     setClientActor('payroll_manager', 'Payroll Lead');
     const dl = await api.downloadLogExport(demoLog.log_id, 'xlsx', 'standard_payroll', 'fallback.xlsx');
     assert.equal(dl.filename, 'sitelog_server_name.xlsx', 'Must preserve server Content-Disposition filename');
+    assert.equal(postedSnapshotLogId, demoLog.log_id, 'POST retry must embed cached log_snapshot');
     assert.deepEqual(calls, [
-      `/api/logs/${demoLog.log_id}/export/xlsx?template=standard_payroll`,
-      '/api/logs/hydrate',
-      `/api/logs/${demoLog.log_id}/export/xlsx?template=standard_payroll`,
+      `GET /api/logs/${demoLog.log_id}/export/xlsx?template=standard_payroll`,
+      `POST /api/logs/${demoLog.log_id}/export/xlsx`,
     ]);
 
     // Server 403 error must fail loudly without triggering hydration retry

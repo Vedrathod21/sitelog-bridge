@@ -386,10 +386,15 @@ export default function App() {
 
   const handleSelectLog = async (logId: string) => {
     setSelectedLogId(logId);
-    const localMatch = logs.find((l) => l.log_id === logId);
+    const localMatch =
+      logs.find((l) => l.log_id === logId) ?? getRememberedLog(logId) ?? undefined;
     if (localMatch) {
       setSelectedLog(localMatch);
-      setIssues(Array.isArray(localMatch.validation_issues) ? localMatch.validation_issues : []);
+      const cachedIssues =
+        'validation_issues' in localMatch && Array.isArray(localMatch.validation_issues)
+          ? localMatch.validation_issues
+          : [];
+      setIssues(cachedIssues);
       if (localMatch.superintendent) setApproverName(localMatch.superintendent);
     }
     try {

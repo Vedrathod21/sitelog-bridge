@@ -540,75 +540,102 @@ app.post('/api/logs/ingest', requirePermission('logs:write'), (req, res) => {
   res.status(201).json({ log, issues: service.validate(log.log_id) });
 });
 
+const HYDRATE_SAFE_ID_REGEX = /^(?!.*\.\.)[^\s\\/\0]+$/;
+const HYDRATE_PAY_TYPE_ENUM = z.enum([
+  'regular',
+  'overtime',
+  'doubletime',
+  'double_time',
+  'prevailing',
+  'travel',
+]);
+const HYDRATE_ENTRY_SCHEMA = z.object({
+  entry_id: z.string().trim().min(1).max(60).regex(HYDRATE_SAFE_ID_REGEX, 'Invalid entry_id'),
+  employee_id: z.string().trim().min(1).max(40),
+  employee_name: z.string().max(120).optional().default(''),
+  project_id: z.string().max(40).optional(),
+  project_name: z.string().max(120).optional(),
+  cost_code: z.string().max(40).optional().default(''),
+  cost_code_desc: z.string().max(160).optional().default(''),
+  work_date: z.string().max(20).optional(),
+  hours_regular: z.number().min(0).max(24),
+  hours_ot: z.number().min(0).max(24),
+  hours_dt: z.number().min(0).max(24),
+  pay_type: HYDRATE_PAY_TYPE_ENUM.optional(),
+  notes: z.string().max(500).optional(),
+  classification: z.string().max(80).optional(),
+  status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
+  source: z.string().max(40).optional(),
+  created_at: z.string().max(40).optional(),
+  approved_by: z.string().max(80).nullable().optional(),
+  approved_at: z.string().max(40).nullable().optional(),
+  confidence: z.number().nullable().optional(),
+  review_flagged: z.boolean().optional(),
+});
+const HYDRATE_LOG_SNAPSHOT_SCHEMA = z.object({
+  log_id: z.string().trim().min(1).max(60).regex(HYDRATE_SAFE_ID_REGEX, 'Invalid log_id'),
+  project_id: z.string().trim().min(1).max(40).regex(HYDRATE_SAFE_ID_REGEX, 'Invalid project_id'),
+  project_name: z.string().trim().min(1).max(120),
+  log_date: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid log_date')
+    .optional(),
+  weather: z.string().max(120).optional(),
+  temperature: z.string().max(40).nullable().optional(),
+  site_conditions: z.string().max(500).optional(),
+  work_performed: z.string().max(4000).optional(),
+  delays: z.string().max(2000).optional(),
+  safety_notes: z.string().max(2000).optional(),
+  visitors: z.string().max(1000).optional(),
+  equipment: z.string().max(2000).optional(),
+  materials_received: z.string().max(2000).optional(),
+  superintendent: z.string().max(80).optional(),
+  status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
+  source: z.string().max(40).optional(),
+  created_at: z.string().max(40).optional(),
+  ocr_raw_text: z.string().max(20000).nullable().optional(),
+  ocr_doc_id: z.string().max(60).nullable().optional(),
+  client_request_id: z.string().max(100).nullable().optional(),
+  entries: z.array(HYDRATE_ENTRY_SCHEMA).max(500).default([]),
+});
+
+function hydrateValidatedLog(
+  rawLog: z.infer<typeof HYDRATE_LOG_SNAPSHOT_SCHEMA>,
+  actor: ActorContext,
+) {
+  const normalizedInput = {
+    ...rawLog,
+    entries: rawLog.entries.map((entry) => ({
+      ...entry,
+      pay_type: (entry.pay_type === 'double_time' ? 'doubletime' : entry.pay_type) as PayType | undefined,
+    })),
+  };
+  return service.hydrateLog(normalizedInput, actor);
+}
+
+function maybeHydrateFromBody(req: express.Request, targetLogId: string): void {
+  if (service.getLog(targetLogId)) return;
+  const candidate = (req.body as { log_snapshot?: unknown } | undefined)?.log_snapshot;
+  if (!candidate || typeof candidate !== 'object') return;
+  const actor = getActor(req);
+  if (!hasPermission(actor.role, 'logs:write') && !hasPermission(actor.role, 'exports:run')) {
+    return;
+  }
+  const parsed = HYDRATE_LOG_SNAPSHOT_SCHEMA.safeParse(candidate);
+  if (!parsed.success || parsed.data.log_id !== targetLogId) return;
+  hydrateValidatedLog(parsed.data, actor);
+}
+
 app.post('/api/logs/hydrate', requireAnyPermission('logs:write', 'exports:run'), (req, res) => {
   try {
-    const safeIdRegex = /^(?!.*\.\.)[^\s\\/\0]+$/;
-    const payTypeEnum = z.enum(['regular', 'overtime', 'doubletime', 'double_time', 'prevailing', 'travel']);
-    const entrySchema = z.object({
-      entry_id: z.string().trim().min(1).max(60).regex(safeIdRegex, 'Invalid entry_id'),
-      employee_id: z.string().trim().min(1).max(40),
-      employee_name: z.string().max(120).optional().default(''),
-      project_id: z.string().max(40).optional(),
-      project_name: z.string().max(120).optional(),
-      cost_code: z.string().max(40).optional().default(''),
-      cost_code_desc: z.string().max(160).optional().default(''),
-      work_date: z.string().max(20).optional(),
-      hours_regular: z.number().min(0).max(24),
-      hours_ot: z.number().min(0).max(24),
-      hours_dt: z.number().min(0).max(24),
-      pay_type: payTypeEnum.optional(),
-      notes: z.string().max(500).optional(),
-      classification: z.string().max(80).optional(),
-      status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
-      source: z.string().max(40).optional(),
-      created_at: z.string().max(40).optional(),
-      approved_by: z.string().max(80).nullable().optional(),
-      approved_at: z.string().max(40).nullable().optional(),
-      confidence: z.number().nullable().optional(),
-      review_flagged: z.boolean().optional(),
-    });
-    const schema = z.object({
-      log: z.object({
-        log_id: z.string().trim().min(1).max(60).regex(safeIdRegex, 'Invalid log_id'),
-        project_id: z.string().trim().min(1).max(40).regex(safeIdRegex, 'Invalid project_id'),
-        project_name: z.string().trim().min(1).max(120),
-        log_date: z
-          .string()
-          .trim()
-          .regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid log_date')
-          .optional(),
-        weather: z.string().max(120).optional(),
-        temperature: z.string().max(40).nullable().optional(),
-        site_conditions: z.string().max(500).optional(),
-        work_performed: z.string().max(4000).optional(),
-        delays: z.string().max(2000).optional(),
-        safety_notes: z.string().max(2000).optional(),
-        visitors: z.string().max(1000).optional(),
-        equipment: z.string().max(2000).optional(),
-        materials_received: z.string().max(2000).optional(),
-        superintendent: z.string().max(80).optional(),
-        status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
-        source: z.string().max(40).optional(),
-        created_at: z.string().max(40).optional(),
-        ocr_raw_text: z.string().max(20000).nullable().optional(),
-        ocr_doc_id: z.string().max(60).nullable().optional(),
-        client_request_id: z.string().max(100).nullable().optional(),
-        entries: z.array(entrySchema).max(500).default([]),
-      }),
-    });
+    const schema = z.object({ log: HYDRATE_LOG_SNAPSHOT_SCHEMA });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid log snapshot' });
       return;
     }
-    const normalizedInput = {
-      ...parsed.data.log,
-      entries: parsed.data.log.entries.map((entry) => ({
-        ...entry,
-        pay_type: (entry.pay_type === 'double_time' ? 'doubletime' : entry.pay_type) as PayType | undefined,
-      })),
-    };
-    const log = service.hydrateLog(normalizedInput, getActor(req));
+    const log = hydrateValidatedLog(parsed.data.log, getActor(req));
     res.json({ log, issues: service.validate(log.log_id) });
   } catch (err) {
     handleApiError(res, err, 'Failed to hydrate daily log');
@@ -722,8 +749,10 @@ app.patch('/api/logs/:logId', requirePermission('logs:write'), (req, res) => {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid daily log update' });
     return;
   }
+  const targetLogId = paramStr(req.params.logId);
+  maybeHydrateFromBody(req, targetLogId);
   const log = service.updateLogMeta(
-    paramStr(req.params.logId),
+    targetLogId,
     parsed.data,
     getActor(req),
   );
@@ -761,6 +790,7 @@ app.post('/api/logs/:logId/entries', requirePermission('logs:write'), (req, res)
     return;
   }
   const logId = paramStr(req.params.logId);
+  maybeHydrateFromBody(req, logId);
   const normalizedPayType: PayType =
     parsed.data.pay_type === 'double_time' ? 'doubletime' : parsed.data.pay_type;
   const entry = service.addTimeEntry(
@@ -804,6 +834,7 @@ app.patch('/api/logs/:logId/entries/:entryId', requirePermission('logs:write'), 
   }
   const logId = paramStr(req.params.logId);
   const entryId = paramStr(req.params.entryId);
+  maybeHydrateFromBody(req, logId);
   const normalizedPayType = parsed.data.pay_type
     ? ((parsed.data.pay_type === 'double_time' ? 'doubletime' : parsed.data.pay_type) as PayType)
     : undefined;
@@ -827,6 +858,7 @@ app.patch('/api/logs/:logId/entries/:entryId', requirePermission('logs:write'), 
 app.delete('/api/logs/:logId/entries/:entryId', requirePermission('logs:write'), (req, res) => {
   const logId = paramStr(req.params.logId);
   const entryId = paramStr(req.params.entryId);
+  maybeHydrateFromBody(req, logId);
   const ok = service.deleteTimeEntry(logId, entryId, getActor(req));
   if (!ok) {
     res.status(404).json({ error: 'Entry not found' });
@@ -838,7 +870,9 @@ app.delete('/api/logs/:logId/entries/:entryId', requirePermission('logs:write'),
 
 // Validation, Approval, Exports
 app.post('/api/logs/:logId/validate', requirePermission('logs:read'), (req, res) => {
-  const log = service.getLog(paramStr(req.params.logId));
+  const logId = paramStr(req.params.logId);
+  maybeHydrateFromBody(req, logId);
+  const log = service.getLog(logId);
   if (!log) {
     res.status(404).json({ error: 'Daily log not found' });
     return;
@@ -857,8 +891,10 @@ app.post('/api/logs/:logId/approve', requirePermission('logs:approve'), (req, re
     return;
   }
   const actor = getActor(req);
+  const logId = paramStr(req.params.logId);
+  maybeHydrateFromBody(req, logId);
   const approvedBy = parsed.data.approved_by || actor.name || 'Superintendent';
-  const log = service.approve(paramStr(req.params.logId), approvedBy, actor);
+  const log = service.approve(logId, approvedBy, actor);
   if (!log) {
     res.status(404).json({ error: 'Daily log not found' });
     return;
@@ -874,14 +910,17 @@ app.get('/api/exports/history', requirePermission('logs:read'), (req, res) => {
   });
 });
 
-app.get('/api/logs/:logId/export/preview', requirePermission('exports:run'), (req, res) => {
-  const logId = paramStr(req.params.logId);
+function sendExportPreview(
+  res: express.Response,
+  logId: string,
+  rawTemplateInput: string,
+) {
   const preview = service.previewExport(logId);
   if (!preview) {
     res.status(404).json({ error: 'Daily log not found' });
     return;
   }
-  const rawTemplate = String(req.query.template || 'standard_payroll') as ExportTemplateId;
+  const rawTemplate = rawTemplateInput as ExportTemplateId;
   const templateId = ALLOWED_TEMPLATE_IDS.has(rawTemplate) ? rawTemplate : 'standard_payroll';
   const templateCsv = service.getTemplateExport(logId, templateId);
   res.json({
@@ -889,13 +928,26 @@ app.get('/api/logs/:logId/export/preview', requirePermission('exports:run'), (re
     template_id: templateId,
     template_csv: templateCsv,
   });
+}
+
+app.get('/api/logs/:logId/export/preview', requirePermission('exports:run'), (req, res) => {
+  sendExportPreview(res, paramStr(req.params.logId), String(req.query.template || 'standard_payroll'));
+});
+
+app.post('/api/logs/:logId/export/preview', requirePermission('exports:run'), (req, res) => {
+  const logId = paramStr(req.params.logId);
+  maybeHydrateFromBody(req, logId);
+  const tpl = String(req.body?.template_id || req.query.template || 'standard_payroll');
+  sendExportPreview(res, logId, tpl);
 });
 
 app.post('/api/logs/:logId/export', requirePermission('exports:run'), (req, res) => {
+  const logId = paramStr(req.params.logId);
+  maybeHydrateFromBody(req, logId);
   const rawTemplate = String(req.body?.template_id || 'standard_payroll') as ExportTemplateId;
   const templateId = ALLOWED_TEMPLATE_IDS.has(rawTemplate) ? rawTemplate : 'standard_payroll';
   const overrideUnapproved = Boolean(req.body?.override_unapproved);
-  const exported = service.export(paramStr(req.params.logId), templateId, getActor(req), {
+  const exported = service.export(logId, templateId, getActor(req), {
     overrideUnapproved,
   });
   if (!exported) {
@@ -914,10 +966,14 @@ app.post('/api/logs/:logId/export', requirePermission('exports:run'), (req, res)
   res.json(exported);
 });
 
-app.get('/api/logs/:logId/export/:kind', requirePermission('exports:run'), async (req, res) => {
+async function sendLogExport(
+  req: express.Request,
+  res: express.Response,
+  logId: string,
+  kind: string,
+  rawTemplateInput: string,
+) {
   try {
-    const logId = paramStr(req.params.logId);
-    const kind = paramStr(req.params.kind);
     const ALLOWED_KINDS = new Set(['payroll', 'jobcost', 'json', 'summary', 'xlsx', 'docx', 'pdf', 'report']);
     if (!ALLOWED_KINDS.has(kind)) {
       res.status(400).json({ error: `Unknown export kind "${kind}".` });
@@ -931,7 +987,7 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('exports:run'), async
     }
     const preview = service.previewExport(logId)!;
     const { bundle, issues } = preview;
-    const rawTemplate = String(req.query.template || 'standard_payroll') as ExportTemplateId;
+    const rawTemplate = rawTemplateInput as ExportTemplateId;
     const templateId = ALLOWED_TEMPLATE_IDS.has(rawTemplate) ? rawTemplate : 'standard_payroll';
 
     if (kind === 'payroll') {
@@ -1024,6 +1080,28 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('exports:run'), async
   } catch (err) {
     handleApiError(res, err, 'Export failed');
   }
+}
+
+app.get('/api/logs/:logId/export/:kind', requirePermission('exports:run'), async (req, res) => {
+  await sendLogExport(
+    req,
+    res,
+    paramStr(req.params.logId),
+    paramStr(req.params.kind),
+    String(req.query.template || 'standard_payroll'),
+  );
+});
+
+app.post('/api/logs/:logId/export/:kind', requirePermission('exports:run'), async (req, res) => {
+  const logId = paramStr(req.params.logId);
+  maybeHydrateFromBody(req, logId);
+  await sendLogExport(
+    req,
+    res,
+    logId,
+    paramStr(req.params.kind),
+    String(req.body?.template_id || req.query.template || 'standard_payroll'),
+  );
 });
 
 // Live Payroll & ERP API Connectors (ADP, Paychex, QuickBooks, Sage, Procore)
@@ -1143,7 +1221,9 @@ app.post('/api/integrations/:connectorId/sync/:logId', requirePermission('export
     res.status(404).json({ error: `Unknown connector "${connectorId}".` });
     return;
   }
-  const log = service.getLog(paramStr(req.params.logId));
+  const logId = paramStr(req.params.logId);
+  maybeHydrateFromBody(req, logId);
+  const log = service.getLog(logId);
   if (!log) {
     res.status(404).json({ error: 'Daily log not found' });
     return;

@@ -105,6 +105,7 @@ export interface DashboardMetrics {
 
 export class SiteLogService {
   private readonly storePath: string | null;
+  private lastLoadedMtimeMs = 0;
   private payrollPolicy: PayrollPolicy = { ...DEFAULT_PAYROLL_POLICY };
   private projects = new Map<string, Project>();
   private milestones = new Map<string, ProjectMilestone>();
@@ -208,9 +209,22 @@ export class SiteLogService {
     if (!this.storePath) return false;
     try {
       if (!fs.existsSync(this.storePath)) return false;
+      const stat = fs.statSync(this.storePath);
       const raw = fs.readFileSync(this.storePath, 'utf-8');
       const data = JSON.parse(raw) as Partial<PersistedState>;
       if (!data || typeof data !== 'object') return false;
+
+      this.projects.clear();
+      this.milestones.clear();
+      this.costCodes.clear();
+      this.costCodeBudgets.clear();
+      this.expenses.clear();
+      this.workers.clear();
+      this.logs.clear();
+      this.safetyRecords.clear();
+      this.equipment.clear();
+      this.materials.clear();
+      this.ocrDocuments.clear();
 
       if (data.payroll_policy) {
         this.payrollPolicy = { ...DEFAULT_PAYROLL_POLICY, ...data.payroll_policy };
@@ -231,10 +245,24 @@ export class SiteLogService {
       this.exportHistory = data.export_history ?? [];
       this.integrationSyncLogs = data.integration_sync_logs ?? [];
       this.auditEvents = data.audit_events ?? [];
+      this.lastLoadedMtimeMs = stat.mtimeMs;
       return true;
     } catch (err) {
       console.error('[SiteLogService] Failed to load persisted store:', err);
       return false;
+    }
+  }
+
+  private syncFromDiskIfNewer(): void {
+    if (!this.storePath) return;
+    try {
+      if (!fs.existsSync(this.storePath)) return;
+      const stat = fs.statSync(this.storePath);
+      if (stat.mtimeMs > this.lastLoadedMtimeMs) {
+        this.loadFromDisk();
+      }
+    } catch {
+      // non-fatal on ephemeral filesystem races
     }
   }
 
@@ -264,6 +292,7 @@ export class SiteLogService {
       const tmp = `${this.storePath}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2), 'utf-8');
       fs.renameSync(tmp, this.storePath);
+      this.lastLoadedMtimeMs = fs.statSync(this.storePath).mtimeMs;
     } catch (err) {
       console.error('[SiteLogService] Failed to persist store:', err);
     }
@@ -1566,6 +1595,7 @@ export class SiteLogService {
   }
 
   previewExport(logId: string): { bundle: ExportBundle; issues: string[] } | null {
+    this.syncFromDiskIfNewer();
     const log = this.logs.get(logId);
     if (!log) return null;
     return {
@@ -1575,10 +1605,12 @@ export class SiteLogService {
   }
 
   getLog(logId: string): DailyLog | null {
+    this.syncFromDiskIfNewer();
     return this.logs.get(logId) ?? null;
   }
 
   listLogs(projectId?: string): DailyLog[] {
+    this.syncFromDiskIfNewer();
     const all = Array.from(this.logs.values());
     return (projectId ? all.filter((l) => l.project_id === projectId) : all).sort((a, b) =>
       b.log_date.localeCompare(a.log_date) || b.created_at.localeCompare(a.created_at),
