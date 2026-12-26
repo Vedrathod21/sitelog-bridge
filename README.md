@@ -14,7 +14,7 @@
   </p>
 
   <p>
-    <a href="./ROADMAP.md">📚 Roadmap</a> ·
+    <a href="./ROADMAP.md">📚 Documentation &amp; Roadmap</a> ·
     <a href="https://github.com/Vedrathod21/sitelog-bridge/discussions">💬 Discussions</a> ·
     <a href="https://github.com/Vedrathod21/sitelog-bridge/issues">🐛 Report an Issue</a>
   </p>
@@ -33,7 +33,7 @@
   </p>
 
   <p>
-    Turn handwritten site logs, PDFs, and field notes into validated labor entries, cost-coded budgets, safety records, executive DOCX/PDF dossiers, and payroll-ready exports—without fabricating financial or operational data.
+    Convert handwritten site logs, PDFs, voice notes, and field entries into validated labor hours, cost-coded budgets, safety records, executive DOCX/PDF dossiers, and payroll-ready exports—without fabricating financial or operational data.
   </p>
 </div>
 
@@ -41,24 +41,24 @@
 
 ## 🧭 Navigation
 
-- [🧑‍🔬 Introduction — Who I Am](#-introduction--who-i-am)
+- [🧑‍🔬 Introduction](#-introduction--who-i-am)
 - [🎁 What I Build](#-what-i-build)
-- [📌 What Is This Project?](#-what-is-this-project)
+- [📌 Project Overview](#-what-is-this-project)
 - [🎯 Problem Statement](#-problem-statement)
 - [✨ Features](#-features)
 - [🛠️ Tech Stack](#️-tech-stack)
 - [📥 Installation](#-installation)
 - [🚀 How to Use](#-how-to-use)
 - [🏗️ Project Architecture](#️-project-architecture)
-- [📊 Engineering Experiments & Benchmarks](#-engineering-experiments--benchmarks)
+- [📊 Experiments &amp; Benchmarks](#-engineering-experiments--benchmarks)
 - [💡 Why Use This Project?](#-why-use-this-project)
 - [🗺️ Roadmap](#️-roadmap)
-- [❓ Frequently Asked Questions (FAQ)](#-frequently-asked-questions-faq)
+- [❓ FAQ](#-frequently-asked-questions-faq)
 - [🤝 Contributing](#-contributing)
-- [🐛 Issues & Feedback](#-issues--feedback)
+- [🐛 Issues &amp; Feedback](#-issues-and-feedback)
 - [📄 License](#-license)
 - [⭐ Support](#-support)
-- [👤 Author & Credits](#-author--credits)
+- [👤 Author](#-author--credits)
 
 ---
 
@@ -92,7 +92,7 @@ I am particularly interested in understanding how AI, intelligent agents, automa
 
 ### Open-Source Vision
 
-I believe accessible technology accelerates innovation. My vision is to build, improve, and share ideas that developers, learners, and technology enthusiasts can explore and learn from—while clearly noting the licensing terms of each repository.
+I believe open-source technology makes innovation accessible to everyone. My vision is to build, improve, and share ideas that developers, learners, and technology enthusiasts can explore and benefit from—while clearly documenting the licensing terms of each repository.
 
 ### Collaboration
 
@@ -108,17 +108,17 @@ Keep learning. · Think creatively. · Build practically. · Experiment continuo
 
 ## 🎁 What I Build
 
-- **Core domain:** Construction operations technology, AI-assisted document extraction, workforce &amp; cost management, and workflow automation.
-- **Primary capability:** Captures daily construction logs from web forms, voice dictation, text, photos, or PDFs; validates hours and CSI cost codes; tracks safety, equipment, and materials; and exports payroll, job-cost, spreadsheet, and executive dossier deliverables.
+- **Core domain:** Construction operations technology, AI-assisted document OCR, workforce &amp; cost management, and workflow automation.
+- **Primary capability:** Captures daily construction logs from web forms, voice dictation, pasted text, photos, or PDFs; validates hours and CSI cost codes; tracks safety, equipment, and materials; and exports payroll, job-cost, spreadsheet, and executive dossier packages.
 - **Target audience:** Site superintendents, foremen, project managers, payroll managers, estimators, and safety officers.
-- **Main outcome:** Reduces manual re-keying from paper timesheets while preserving decimal-safe math, auditability, approval gating, and exact export schemas.
-- **Project type:** Full-stack Web Application &amp; REST API (React 18 + Vite 6 + Express 4 + TypeScript).
+- **Main outcome:** Reduces manual re-keying from paper timesheets while maintaining decimal-safe math, approval gating, audit trails, and exact export schemas.
+- **Project type:** Full-stack Web Application, REST API, and Serverless-compatible Deployment Package (React 18 + Vite 6 + Express 4 + TypeScript).
 
 ---
 
 ## 📌 What Is This Project?
 
-**SITELOG BRIDGE** is a full-stack construction daily logging and site-operations platform developed under **Cloud Dynasty**. Migrated and expanded from the original Python package (`Vedrathod21/sitelog-bridge`), it preserves full backward compatibility with the original 18-column Payroll CSV, 10-column Job-Cost CSV, JSON, Summary TXT, 16 CSI cost codes, 5 roster workers, and the `PRJ-2026-014` (`Downtown Commercial Tower`) demo log—while adding AI OCR intake, offline queueing, governance controls, executive DOCX/PDF dossiers, and OAuth 2.0 ERP/payroll connector plumbing.
+**SITELOG BRIDGE** is a full-stack construction daily logging and site-operations platform developed under **Cloud Dynasty**. It preserves backward compatibility with the original 18-column Payroll CSV, 10-column Job-Cost CSV, JSON, Summary TXT, 16 CSI cost codes, 5 roster workers, and the deterministic `PRJ-2026-014` (`Downtown Commercial Tower`) demo log (`LOG-DEMO-014`)—while adding Gemini multimodal OCR intake, client cache hydration (`POST /api/logs/hydrate`), offline queues, RBAC governance, executive DOCX/PDF dossiers, and OAuth 2.0 ERP/payroll connector plumbing.
 
 ### At a Glance
 
@@ -129,7 +129,7 @@ Keep learning. · Think creatively. · Build practically. · Experiment continuo
 | **Category** | Construction Operations / Workforce &amp; Cost Management |
 | **Main Purpose** | Convert field logs and site documents into validated, export-ready payroll, job-cost, safety, and executive reporting packages |
 | **Audience** | Construction field teams, project managers, payroll &amp; finance teams |
-| **Current Version** | `2.0.0` (API runtime version; `package.json` currently lists `1.0.0`) |
+| **Current Version** | `2.0.0` (API runtime version; `package.json` lists `1.0.0`) |
 | **Status** | Active / In development |
 | **License** | Proprietary — Cloud Dynasty. All rights reserved © 2026. |
 | **Documentation** | [`ROADMAP.md`](./ROADMAP.md) · [`docs/`](./docs) |
@@ -140,17 +140,17 @@ Keep learning. · Think creatively. · Build practically. · Experiment continuo
 
 Construction field and office teams commonly face:
 
-1. **Fragmented paper-to-payroll workflows:** Handwritten daily logs, photos, and PDFs are manually re-keyed into spreadsheets and payroll systems, introducing transcription errors and delayed closings.
-2. **Floating-point &amp; unverified cost math:** Naive decimal math produces rounding drift in hours and overtime/double-time totals, while demo tools often invent fake pay rates or safety records that distort reporting.
-3. **Unreliable job-site connectivity:** Superintendents and foremen lose drafts and photo/PDF evidence when cellular coverage drops on site.
-4. **Weak governance &amp; auditability:** Unapproved logs get exported prematurely, OCR edits overwrite original source values, and CSV exports can expose spreadsheet formula-injection risks.
+1. **Fragmented paper-to-payroll workflows:** Handwritten daily logs, photos, and PDFs are manually re-keyed into spreadsheets and payroll systems, causing transcription errors and closing delays.
+2. **Floating-point &amp; unverified cost math:** Naive decimal math produces rounding drift in hours and overtime/double-time totals, while demo tools often invent fake pay rates or incidents that distort reporting.
+3. **Unreliable job-site connectivity &amp; ephemeral cold starts:** Superintendents lose drafts and evidence when cellular signal drops, and serverless cold starts can drop in-memory log state mid-session.
+4. **Weak governance &amp; unsafe exports:** Unapproved logs get exported prematurely, OCR edits overwrite original source values, and CSV exports can expose formula-injection risks.
 
 ### Our Approach
 
-- **Decimal-safe domain math:** Tracks time in hundredths of an hour and labor costs in integer cents (`src/lib/models.ts`). Default workers intentionally carry `default_rate: null` so labor costs never display fabricated dollar amounts.
-- **Dual-path OCR &amp; immutable evidence:** Supports an offline heuristic parser for structured text plus server-side Gemini multimodal OCR (`@google/genai`), SHA-256 duplicate detection, and immutable edit/correction history.
-- **Offline resilience:** Queues daily-log drafts in `localStorage` with `client_request_id` idempotent replay protection, and queues raw photo/PDF binary `Blob` files in **IndexedDB** until reconnection.
-- **Governance &amp; safe exports:** Enforces a 9-role RBAC permission matrix on API routes, gates payroll exports behind log approval (with audited override), neutralizes CSV formula injection, escapes HTML output, and never fakes third-party API sync successes.
+- **Decimal-safe domain math:** Tracks time in integer hundredths of an hour and labor costs in integer cents (`src/lib/models.ts`). Default workers carry `default_rate: null` so labor costs never display fabricated dollar amounts.
+- **Dual-path OCR &amp; immutable evidence:** Pairs an offline heuristic parser with server-side Gemini multimodal OCR (`@google/genai`), SHA-256 duplicate detection, and immutable edit/correction history.
+- **Offline resilience &amp; hydration recovery:** Queues daily-log drafts in `localStorage` with `client_request_id` idempotent replay, queues raw photo/PDF `Blob` files in **IndexedDB**, remembers recent logs client-side (`rememberLogs`), and transparently re-hydrates missing logs on cold instances via `POST /api/logs/hydrate`.
+- **Governance &amp; safe exports:** Enforces a 9-role RBAC matrix on API routes, gates payroll exports behind approval (with audited override), neutralizes CSV formula injection, escapes HTML reports, validates IDs against traversal/whitespace consistently across client and server, and never fakes third-party sync successes.
 
 ---
 
@@ -159,38 +159,41 @@ Construction field and office teams commonly face:
 | Feature | Description |
 | :--- | :--- |
 | ⚡ **Daily Logs &amp; Workforce Tracking** | Create/edit daily logs with weather, crew hours, overtime/double-time, delays, safety notes, deterministic CSI cost-code suggestions (`costCodeSuggest.ts`), and browser-native Web Speech API dictation (`VoiceInputButton.tsx`). |
-| 🧠 **AI OCR Intake &amp; Site Assistant** | Extract structured entries from photos, PDFs, or text via server-side Gemini (`GEMINI_API_KEY`) or offline heuristic parsing; ask record-grounded questions in the Site Assistant. Returns HTTP `503` honestly when `GEMINI_API_KEY` is unset. |
-| 📴 **Offline Draft &amp; Binary Media Queues** | `localStorage` daily-log draft queue (`OfflineSyncBar.tsx` + `offlineQueue.ts`) with idempotent `client_request_id` replay, plus **IndexedDB** binary photo/PDF queueing (`offlineMediaQueue.ts`) that preserves raw `Blob` files across reloads. |
-| 📤 **Multi-Format Exports &amp; Executive Dossiers** | Preserves original **18-column Payroll CSV**, **10-column Job-Cost CSV**, JSON, and Summary TXT. Adds **Excel `.xlsx`** workbooks (`exceljs`), escaped printable HTML reports, and server-side binary **Word (`.docx`)** &amp; **PDF (`.pdf`)** executive dossiers (`docx`, `pdfkit`). |
-| 🔌 **Payroll &amp; ERP Templates + OAuth 2.0 Connectors** | Downloadable CSV import templates **and** live server-side OAuth 2.0 / REST API connector code for **ADP**, **Paychex**, **QuickBooks**, **Sage**, and **Procore** (idempotency keys, HTTPS host allowlisting, approval gating, popup callback). Returns HTTP `503` with exact missing env vars until credentials are supplied. |
-| 🏗️ **Projects, Costs &amp; Site Operations** | Multi-project isolation, milestones, budgets, expenses, safety incidents with inline `corrective_action` editing, equipment logs, materials tracking, and live Dashboard date-range analytics (`recharts`). |
-| 🛡️ **RBAC, Audit Trail &amp; Safeguards** | 9-role permission matrix enforced on backend API routes via `x-sitelog-role` header (workspace preview mode), export approval gate, atomic temp-file + rename JSON persistence, CSV formula neutralization, secret-free workspace backup snapshots, and deterministic anomaly checks. |
-| 🌌 **Cloud Dynasty Dual-Theme Design System** | Eternal Ivory light mode and Celestial Sovereignty dark mode using `Cormorant Garamond`, `Instrument Serif`, `Manrope`, `Space Grotesk`, and `IBM Plex Mono`, an original geometric emblem, and a dedicated **Cloud Dynasty** Seven Pillars view (`BrandArchitectureView.tsx`). |
+| 🧠 **AI OCR Intake &amp; Site Assistant** | Extract structured entries from photos, PDFs, or pasted text via server-side Gemini (`GEMINI_API_KEY`) or offline heuristic parsing; query live project records via the Site Assistant. Returns HTTP `503` honestly when `GEMINI_API_KEY` is unset. |
+| 📴 **Offline Queues &amp; Log Hydration** | `localStorage` daily-log draft queue (`OfflineSyncBar.tsx` + `offlineQueue.ts`) with idempotent `client_request_id` replay, **IndexedDB** binary photo/PDF queue (`offlineMediaQueue.ts`), and client-cache recovery via `POST /api/logs/hydrate` with auto-refreshed dashboard metrics. |
+| 📤 **Multi-Format Exports &amp; Executive Dossiers** | Preserves **18-column Payroll CSV**, **10-column Job-Cost CSV**, JSON, and Summary TXT. Generates **Excel `.xlsx`** (`exceljs`), escaped printable HTML (`report`), and server-side binary **Word (`.docx`)** &amp; **PDF (`.pdf`)** dossiers (`docx`, `pdfkit`) via fetch-based blob downloads with offline fallback for text/JSON/CSV/HTML. |
+| 🔌 **Payroll &amp; ERP Templates + OAuth 2.0 Connectors** | Downloadable CSV import templates **and** live server-side OAuth 2.0 / REST connector plumbing for **ADP**, **Paychex**, **QuickBooks**, **Sage**, and **Procore** (idempotency keys, HTTPS host allowlisting, approval gating, popup callback). Returns HTTP `503` with exact missing env vars until credentials are supplied. |
+| 🏗️ **Projects, Costs &amp; Site Operations** | Multi-project isolation, milestones, budgets, expenses, safety incidents with inline corrective-action editing, equipment logs, materials tracking, and live Dashboard analytics (`recharts`). |
+| 🛡️ **RBAC, Audit Trail &amp; Safeguards** | 9-role permission matrix enforced via `x-sitelog-role` header (workspace preview mode), export approval gate, atomic temp-file + rename JSON persistence, deterministic demo seeding (`LOG-DEMO-014`), CSV/HTML sanitization, React `ErrorBoundary`, and secret-free workspace backup snapshots. |
+| 🌌 **Cloud Dynasty Dual-Theme Design System** | Eternal Ivory light mode and Celestial Sovereignty dark mode using `Cormorant Garamond`, `Instrument Serif`, `Manrope`, `Space Grotesk`, and `IBM Plex Mono`, an original geometric emblem, and a dedicated Seven Pillars view (`BrandArchitectureView.tsx`). |
 
 ---
 
 ## 🛠️ Tech Stack
 
-Only technologies verified in `package.json`, `vite.config.ts`, and `src/` are listed below.
+Only technologies verified in `package.json`, `vite.config.ts`, `vercel.json`, and `src/` are listed below.
 
 | Layer | Technology | Purpose |
 | :--- | :--- | :--- |
 | **Language** | TypeScript `^5.7.2` (ES Modules) | End-to-end typed client, shared domain models, and server |
-| **Frontend** | React `^18.3.1`, Vite `^6.0.5` | Modular SPA workspace and production bundling |
+| **Framework** | React `^18.3.1`, Vite `^6.0.5` | Modular SPA workspace and production asset bundling |
 | **Styling &amp; UI** | Tailwind CSS `^4.0.0`, Lucide React `^0.469.0`, Recharts `^3.11.3` | Responsive dual-theme design system, icons, and live analytics charts |
-| **Backend** | Node.js `22` (`tsx ^4.19.2`), Express `^4.21.2`, `cookie-parser ^1.4.7`, Zod `^4.6.7` | REST API, Vite dev middleware, CSRF/OAuth cookie handling, and request validation |
+| **Backend** | Node.js `22` (`tsx ^4.19.2`), Express `^4.21.2`, `cookie-parser ^1.4.7`, Zod `^4.6.7` | REST API (`src/serverApp.ts`), Vite dev middleware (`server.ts`), CSRF/OAuth cookie handling, and request validation |
 | **AI / OCR** | `@google/genai ^3.12.0` + heuristic parser | Server-side multimodal OCR extraction &amp; record-grounded Site Assistant |
 | **Document Exports** | `exceljs ^4.4.0`, `docx ^9.21.0`, `pdfkit ^0.21.0` | `.xlsx` workbooks, standalone binary `.docx` &amp; `.pdf` dossiers, CSV/JSON/TXT/HTML |
-| **Persistence** | Atomic local JSON store (`./data/sitelog_store.json`) + `localStorage` + IndexedDB | Server atomic temp-file + rename persistence; client offline draft &amp; binary upload queues |
-| **Verification** | `tsc --noEmit`, `vite build`, `scripts/verify_sitelog.ts` | Static type checking, production build check, and 14-part regression suite (`node:assert/strict`) |
+| **Persistence** | Atomic local JSON (`data/sitelog_store.json`) + `localStorage` + IndexedDB | Server atomic temp-file + rename store; client offline draft, hydration cache, and binary upload queues |
+| **Deployment** | `vercel.json` + `scripts/build_api.mjs` + `src/vercelEntry.ts` | Builds `.vercel/output` Build Output API v3 bundle with lazy-loaded export/AI chunks |
+| **Testing** | `tsc --noEmit`, `vite build`, `scripts/verify_sitelog.ts` | Static type checking, build verification, and automated regression suite (`node:assert/strict`) |
 
-### Verified Technologies
+---
+
+### ❤️‍🔥 Technical Expertise — Verified Technologies
 
 <p align="left">
   <img src="https://skillicons.dev/icons?i=ts,react,vite,tailwind,nodejs,express&theme=dark" alt="Technologies used in this project: TypeScript, React, Vite, Tailwind CSS, Node.js, Express" />
 </p>
 
-*Verification note:* The icons above are a visual summary, not proof of implementation. Confirm each dependency directly in `package.json` and the source files under `src/` and `server.ts`.
+*Verification note:* The icons above are a visual summary, not proof of implementation. Confirm each technology against `package.json` and the source files under `src/`, `scripts/`, and `server.ts`.
 
 ---
 
@@ -199,9 +202,9 @@ Only technologies verified in `package.json`, `vite.config.ts`, and `src/` are l
 ### Prerequisites
 
 - **Node.js** `22.x` (verified with `v22.24.0`)
-- **npm** `10.x` (verified with `10.9.9`)
+- **npm** `10.x`
 - Optional: A **Gemini API key** (`GEMINI_API_KEY`) for live multimodal OCR and Site Assistant responses
-- Optional: Third-party OAuth 2.0 app credentials if connecting live ADP, Paychex, QuickBooks, Sage, or Procore APIs
+- Optional: Third-party OAuth 2.0 credentials for live ADP, Paychex, QuickBooks, Sage, or Procore API sync
 
 ### Clone the Repository
 
@@ -224,41 +227,41 @@ Copy `.env.example` to `.env` and populate only the variables you need:
 cp .env.example .env
 ```
 
-Key variables documented in `.env.example`:
+All environment variables documented in `.env.example`:
 
 ```env
 # Server-side Gemini API key (optional; AI endpoints return HTTP 503 when unset)
 GEMINI_API_KEY=
 
-# Optional persistent JSON store path (defaults to ./data/sitelog_store.json)
+# Runtime application URL (used to build OAuth /auth/callback redirect URIs)
+APP_URL=
+
+# Optional persistent JSON store path (defaults to ./data/sitelog_store.json, or /tmp on serverless)
 SITELOG_DATA_PATH=
 
-# Runtime application URL (used to build OAuth /auth/callback redirect URIs)
-APP_URL="MY_APP_URL"
-
 # Optional Live Payroll & ERP OAuth 2.0 Connectors (leave blank to use CSV templates)
-ADP_CLIENT_ID=""
-ADP_CLIENT_SECRET=""
-ADP_API_BASE_URL=""
+ADP_API_BASE_URL=
+ADP_CLIENT_ID=
+ADP_CLIENT_SECRET=
 
-PAYCHEX_CLIENT_ID=""
-PAYCHEX_CLIENT_SECRET=""
-PAYCHEX_COMPANY_ID=""
+PAYCHEX_CLIENT_ID=
+PAYCHEX_CLIENT_SECRET=
+PAYCHEX_COMPANY_ID=
 
-QUICKBOOKS_CLIENT_ID=""
-QUICKBOOKS_CLIENT_SECRET=""
-QUICKBOOKS_ENVIRONMENT="sandbox"
+PROCORE_CLIENT_ID=
+PROCORE_CLIENT_SECRET=
+PROCORE_COMPANY_ID=
 
-SAGE_CLIENT_ID=""
-SAGE_CLIENT_SECRET=""
-SAGE_API_BASE_URL=""
+QUICKBOOKS_CLIENT_ID=
+QUICKBOOKS_CLIENT_SECRET=
+QUICKBOOKS_ENVIRONMENT=
 
-PROCORE_CLIENT_ID=""
-PROCORE_CLIENT_SECRET=""
-PROCORE_COMPANY_ID=""
+SAGE_API_BASE_URL=
+SAGE_CLIENT_ID=
+SAGE_CLIENT_SECRET=
 ```
 
-> **Security:** Never commit `.env` files, API keys, OAuth client secrets, access tokens, or private keys to version control.
+> **Security:** Never commit `.env` files, secrets, access tokens, passwords, or private keys.
 
 ---
 
@@ -273,31 +276,33 @@ npm run dev
 # Type-check with TypeScript (tsc --noEmit)
 npm run lint
 
-# Build production frontend bundle (vite build)
+# Build production frontend bundle + Vercel Build Output API v3 artifact
 npm run build
 
-# Run production server
+# Run production server (Node.js 22)
 npm start
 
-# Execute the 14-part regression & enterprise verification suite
+# Execute the automated regression & enterprise verification suite
 npx tsx scripts/verify_sitelog.ts
 ```
 
 ### API Usage (Selected Endpoints)
 
-All endpoints are served from `server.ts` on port `3000`. Protected routes check the `x-sitelog-role` header against the 9-role RBAC matrix.
+All endpoints are registered in `src/serverApp.ts` and served on port `3000` via `server.ts` (or as a serverless handler via `src/vercelEntry.ts`). Protected routes check the `x-sitelog-role` header against the 9-role RBAC matrix.
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/health` | Service health check, version, AI configuration status, and storage mode |
-| `GET` | `/api/dashboard` | Live metrics with optional `dateFrom`/`dateTo` and project filters |
+| `GET` | `/api/health` | Service health check, runtime (`node-server` / `vercel-serverless`), version, AI status, and storage mode |
+| `GET` | `/api/dashboard` | Live metrics with optional `project_id`, `date_from`, and `date_to` filters |
 | `GET` / `POST` | `/api/logs` | List or create daily logs (supports `client_request_id` idempotent offline replay) |
-| `POST` | `/api/ocr/extract` | Upload text, photo, or PDF for heuristic or Gemini multimodal extraction |
+| `POST` | `/api/logs/ingest` | Parse pasted paper log text via offline heuristic parser with SHA-256 duplicate detection |
+| `POST` | `/api/logs/hydrate` | Re-hydrate or merge a client-cached daily log snapshot onto the active server/serverless instance |
+| `POST` | `/api/ocr/extract` | Upload a photo or PDF (base64) for Gemini multimodal OCR extraction |
 | `POST` | `/api/logs/:logId/approve` | Approve a daily log for payroll/ERP export |
-| `GET` | `/api/logs/:logId/export/:kind` | Download `payroll`, `jobcost`, `json`, `summary`, `xlsx`, `docx`, `pdf`, `html`, or template CSVs |
+| `GET` | `/api/logs/:logId/export/:kind` | Download `payroll`, `jobcost`, `json`, `summary`, `xlsx`, `docx`, `pdf`, or `report` (printable HTML) |
 | `GET` | `/api/integrations` | List ADP, Paychex, QuickBooks, Sage, and Procore connector statuses &amp; missing env vars |
-| `POST` | `/api/integrations/:connectorId/sync/:logId` | Dispatch an approval-gated live sync (returns HTTP `503` when credentials are unset) |
-| `POST` | `/api/ai/assistant` | Record-grounded Construction Site Assistant (returns HTTP `503` without `GEMINI_API_KEY`) |
+| `POST` | `/api/integrations/:connectorId/sync/:logId` | Dispatch an approval-gated live API sync (returns HTTP `503` when credentials are unset) |
+| `POST` | `/api/ai/assistant` | Record-grounded Site Assistant (returns HTTP `503` without `GEMINI_API_KEY`) |
 | `GET` | `/api/system/backup` | Export a secret-free JSON snapshot of the workspace store |
 
 *Example requests:*
@@ -305,6 +310,9 @@ All endpoints are served from `server.ts` on port `3000`. Protected routes check
 ```bash
 # Health check
 curl -sS http://127.0.0.1:3000/api/health
+
+# Fetch the seeded deterministic demo log
+curl -sS http://127.0.0.1:3000/api/logs/LOG-DEMO-014
 
 # Create a daily log (with idempotency key)
 curl -X POST "http://127.0.0.1:3000/api/logs" \
@@ -317,34 +325,31 @@ curl -X POST "http://127.0.0.1:3000/api/logs" \
     "weather": "Clear",
     "client_request_id": "demo-req-001"
   }'
-
-# Check configured integrations
-curl -sS http://127.0.0.1:3000/api/integrations
 ```
 
 ---
 
 ## 🏗️ Project Architecture
 
-SITELOG BRIDGE follows a **layered client-server TypeScript architecture** where the frontend SPA, shared domain libraries, and Express REST API live in one cohesive codebase.
+SITELOG BRIDGE follows a **modular layered client-server TypeScript architecture** where the React SPA, shared domain libraries, Express REST API, and Vercel serverless entry point share one codebase.
 
 ### Architecture Layers
 
 | Layer | Responsibility | Actual Files |
 | :--- | :--- | :--- |
-| **Input Layer** | Receives user forms, voice dictation, offline queues, uploaded photos/PDFs, and REST calls with Zod validation &amp; RBAC middleware. | `src/App.tsx`, `src/components/OcrIntakeView.tsx`, `src/components/VoiceInputButton.tsx`, `src/lib/offlineQueue.ts`, `src/lib/offlineMediaQueue.ts`, `server.ts` |
+| **Input Layer** | Receives user forms, voice dictation, offline queues, uploaded photos/PDFs, and REST calls with Zod validation &amp; RBAC middleware. | `src/App.tsx`, `src/components/OcrIntakeView.tsx`, `src/components/VoiceInputButton.tsx`, `src/lib/offlineQueue.ts`, `src/lib/offlineMediaQueue.ts`, `src/lib/api.ts`, `src/serverApp.ts` |
 | **Processing Layer** | Runs offline heuristic text parsing, server-side Gemini multimodal extraction, SHA-256 duplicate checks, and cost-code keyword matching. | `src/lib/ocrBridge.ts`, `src/lib/aiService.ts`, `src/lib/costCodeSuggest.ts` |
-| **Logic Layer** | Enforces domain models, hundredths-hour &amp; integer-cent math, 9-role RBAC rules, audit trail, anomaly checks, and atomic JSON persistence. | `src/lib/models.ts`, `src/lib/service.ts`, `src/lib/oauthHelpers.ts` |
+| **Logic Layer** | Enforces domain models, hundredths-hour &amp; integer-cent math, 9-role RBAC rules, audit trail, anomaly checks, hydration merge, and atomic JSON persistence. | `src/lib/models.ts`, `src/lib/service.ts`, `src/lib/oauthHelpers.ts` |
 | **Output Layer** | Renders dual-theme analytics UI, generates CSV/JSON/TXT/XLSX/HTML/DOCX/PDF exports, and dispatches OAuth 2.0 ERP/payroll sync payloads. | `src/lib/exportEngine.ts`, `src/lib/excelExport.ts`, `src/lib/dossierExport.ts`, `src/lib/integrations.ts`, `src/components/ExportPanel.tsx` |
 
 ### System Workflow
 
 ```mermaid
 flowchart TD
-    A["⌨️ Input Layer\n(UI Forms, Voice, Offline Queues, Uploads)"] --> B["⚙️ Processing Layer\n(Heuristic/Gemini OCR, Cost-Code Matcher)"]
-    B --> C["🧠 Logic Layer\n(Models, RBAC, Audit, Atomic JSON Store)"]
-    C --> D["📤 Output Layer\n(CSV/XLSX/DOCX/PDF, Dashboards, ERP Sync)"]
-    D -. "Audit / Corrections / Re-sync" .-> A
+    A["⌨️ Input Layer"] --> B["⚙️ Processing Layer"]
+    B --> C["🧠 Logic Layer"]
+    C --> D["📤 Output Layer"]
+    D -. "Audit / Hydration / Re-sync" .-> A
 
     style A fill:#101B35,stroke:#00F5FF,color:#FFFFFF
     style B fill:#17142E,stroke:#9D4EDD,color:#FFFFFF
@@ -358,22 +363,26 @@ Only real files and directories currently present in the workspace are shown:
 
 ```text
 sitelog-bridge/
-├── data/                         # Runtime atomic JSON store (sitelog_store.json)
+├── data/
+│   └── sitelog_store.json              # Runtime atomic JSON store (seeded with LOG-DEMO-014)
 ├── demo_output/
-│   └── exports/                  # Original reference CSV/JSON/TXT exports for PRJ-2026-014
+│   └── exports/                        # Reference CSV/JSON/TXT exports for PRJ-2026-014
 ├── docs/
 │   ├── SITELOG_BRIDGE_Cloud_Dynasty_Dossier.docx
 │   ├── SITELOG_BRIDGE_Cloud_Dynasty_Dossier.pdf
 │   └── generate_report.js
-├── public/                       # Static public assets
+├── public/
+│   └── assets/                         # Static public assets
 ├── scripts/
-│   └── verify_sitelog.ts         # 14-part automated regression & enterprise suite
+│   ├── build_api.mjs                   # Bundles .vercel/output Build Output API v3 + lazy chunks
+│   └── verify_sitelog.ts               # Automated regression & enterprise test suite
 ├── src/
 │   ├── components/
 │   │   ├── AssistantView.tsx
 │   │   ├── BrandArchitectureView.tsx
 │   │   ├── CloudDynastyEmblem.tsx
 │   │   ├── DashboardView.tsx
+│   │   ├── ErrorBoundary.tsx
 │   │   ├── ExportPanel.tsx
 │   │   ├── GovernanceView.tsx
 │   │   ├── OcrIntakeView.tsx
@@ -397,29 +406,34 @@ sitelog-bridge/
 │   │   └── service.ts
 │   ├── App.tsx
 │   ├── index.css
-│   └── main.tsx
+│   ├── main.tsx
+│   ├── serverApp.ts                    # Shared Express API routes & middleware
+│   └── vercelEntry.ts                  # Serverless HTTP adapter for Vercel
 ├── .env.example
+├── .gitignore
 ├── index.html
 ├── metadata.json
 ├── package.json
 ├── README.md
 ├── ROADMAP.md
-├── server.ts
+├── server.ts                           # Local/Node dev & prod HTTP entry (port 3000)
 ├── tsconfig.json
+├── vercel.json
 └── vite.config.ts
 ```
 
 ---
 
-## 📊 Engineering Experiments & Benchmarks
+## 📊 Engineering Experiments &amp; Benchmarks
 
-Only verified checks executed directly in this repository are reported below; no latency or throughput benchmarks are invented.
+Only verified checks executed directly in this workspace are reported below; no latency or throughput numbers are invented.
 
-| Check / Verification | Environment | Metric | Result |
+| Experiment / Check | Environment | Metric | Result |
 | :--- | :--- | :--- | :--- |
-| Regression &amp; Enterprise Suite (`npx tsx scripts/verify_sitelog.ts`) | Node.js `v22.24.0`, npm `10.9.9` | 14 functional &amp; security assertions (decimal math, null rates, OCR parsing, validation, 18/10-col CSV contracts, CSV formula escaping, HTML escaping, XLSX/DOCX/PDF magic headers, SHA-256 duplicate check, OCR edit history, RBAC, export gate, backup snapshot, cost-code matcher, `client_request_id` replay, date filters, connector `503` guard) | **PASS** (exit code `0`) |
-| TypeScript Static Check (`npm run lint`) | TypeScript `^5.7.2` (`tsc --noEmit`) | Fatal type &amp; import errors | **0 errors** |
-| Production Frontend Build (`npm run build`) | Vite `^6.0.5` | Compilation status | **Build succeeded** |
+| Regression &amp; Enterprise Suite (`npx tsx scripts/verify_sitelog.ts`) | Node.js `v22.24.0` | Decimal math, null rates, OCR parsing, validation, 18/10-col CSV contracts, CSV/HTML escaping, XLSX/DOCX/PDF magic headers, SHA-256 duplicate check, OCR edit history, RBAC, export gate, hydration cache, backup snapshot, `client_request_id` replay, date filters, connector `503` guard | **PASS** (exit code `0`) |
+| TypeScript Static Check (`npm run lint`) | TypeScript `^5.7.2` (`tsc --noEmit`) | Type &amp; import errors | **0 errors** |
+| Production &amp; Serverless Build (`npm run build`) | Vite `^6.0.5` + `scripts/build_api.mjs` | Frontend bundle + `.vercel/output` Build Output API v3 artifact (with lazy export/AI chunks) | **Build succeeded** |
+| Live Endpoint Smoke Check (`curl` on port `3000`) | Local Express + Vite server | `/api/health`, `/api/logs/LOG-DEMO-014`, `/api/logs/LOG-DEMO-014/export/preview` | **HTTP 200** |
 
 *Reproducibility:* Run `npm run lint`, `npm run build`, and `npx tsx scripts/verify_sitelog.ts` after `npm install` on Node.js 22. Throughput/load benchmarks are not yet measured and remain planned.
 
@@ -427,11 +441,11 @@ Only verified checks executed directly in this repository are reported below; no
 
 ## 💡 Why Use This Project?
 
-- **Practical purpose:** Directly bridges messy field documentation (paper sheets, voice notes, photos, PDFs) to payroll-ready and accounting-ready deliverables.
+- **Practical purpose:** Directly bridges messy field documentation (paper sheets, voice notes, photos, PDFs) to payroll-ready and job-cost-ready deliverables.
 - **Honest data integrity:** Refuses to invent worker hourly rates, safety incidents, expenses, or fake API sync confirmations.
-- **Developer experience:** Single-repo TypeScript stack (`server.ts` + `src/`), strict Zod validation, atomic store persistence, and a fast `npx tsx scripts/verify_sitelog.ts` verification script.
-- **Extensibility:** Clean modular libraries for adding new export templates, CSI cost codes, OCR parsers, or swapping `SiteLogService`'s local JSON store for PostgreSQL/Firestore.
-- **Use-case fit:** Ideal for construction teams testing AI-assisted daily logging workflows, office teams standardizing exports, or engineers extending a reference full-stack operations platform.
+- **Developer experience:** Single-repo TypeScript stack (`server.ts` + `src/serverApp.ts` + `src/`), strict Zod validation, deterministic demo seeding (`LOG-DEMO-014`), atomic JSON persistence, and a self-contained regression suite.
+- **Extensibility:** Clean modular libraries for adding export templates, CSI cost codes, OCR parsers, or swapping `SiteLogService`'s local JSON store for PostgreSQL or Firestore.
+- **Use-case fit:** Built for construction teams evaluating AI-assisted daily logging workflows, office teams standardizing exports, or engineers extending a full-stack operations platform.
 
 ---
 
@@ -439,18 +453,18 @@ Only verified checks executed directly in this repository are reported below; no
 
 See [`ROADMAP.md`](./ROADMAP.md) for detailed scope notes.
 
-- [x] Full-stack TypeScript migration preserving 18-col Payroll CSV, 10-col Job-Cost CSV, JSON, TXT, 16 CSI cost codes, and `PRJ-2026-014`
-- [x] Offline `localStorage` daily-log draft queue (`client_request_id` replay) &amp; IndexedDB binary photo/PDF queue
-- [x] Standalone binary Word (`.docx`), PDF (`.pdf`), and Excel (`.xlsx`) export generators
-- [x] Live OAuth 2.0 / REST API connector code &amp; CSV templates for ADP, Paychex, QuickBooks, Sage, and Procore
-- [x] Cloud Dynasty visual design system, dual-theme palette, five-font typography, original emblem, and Seven Pillars view
+- [x] Full-stack TypeScript platform preserving 18-col Payroll CSV, 10-col Job-Cost CSV, JSON, TXT, 16 CSI cost codes, and `PRJ-2026-014` (`LOG-DEMO-014`)
+- [x] Offline `localStorage` daily-log draft queue (`client_request_id` replay), IndexedDB binary photo/PDF queue, and `POST /api/logs/hydrate` cold-start recovery
+- [x] Standalone binary Word (`.docx`), PDF (`.pdf`), and Excel (`.xlsx`) export generators with fetch-based blob downloads
+- [x] Live OAuth 2.0 / REST API connector plumbing &amp; CSV templates for ADP, Paychex, QuickBooks, Sage, and Procore
+- [x] Cloud Dynasty dual-theme design system, five-font typography, original emblem, and Seven Pillars view
 - [ ] Hosted persistence (**Cloud SQL / PostgreSQL** or **Firebase / Firestore**) and durable object storage for uploaded site media
 - [ ] Production user authentication (SSO/OAuth or email/password sessions) replacing the `x-sitelog-role` preview header
 - [ ] Live provider credential onboarding, webhook confirmation listeners, and background retry queues for ERP connectors
 - [ ] Service Worker app-shell caching and multi-device conflict resolution for low-signal job sites
 - [ ] Measured load/latency benchmarks and batch multi-page PDF bounding-box review
 
-*Note:* Roadmap items represent planned direction, not delivery commitments.
+*Roadmap items are intentions, not delivery commitments.*
 
 ---
 
@@ -460,42 +474,42 @@ See [`ROADMAP.md`](./ROADMAP.md) for detailed scope notes.
 A full-stack construction daily logging, AI-assisted OCR, workforce/cost tracking, safety/equipment/materials management, and multi-format export platform built under Cloud Dynasty.
 
 **Is this project free or open source?**
-No separate open-source `LICENSE` file currently exists in this repository. It is currently **Proprietary — Cloud Dynasty. All rights reserved © 2026.** Viewing the repository does not grant permission to redistribute or commercially exploit original materials.
+No separate open-source `LICENSE` file exists in this repository. It is currently **Proprietary — Cloud Dynasty. All rights reserved © 2026.** Viewing the repository does not grant permission to copy, redistribute, or commercially exploit original materials without explicit written authorization from the founder.
 
-**How do I install and run it?**
+**How can I install it?**
 Follow the [Installation](#-installation) and [How to Use](#-how-to-use) sections (`npm install`, copy `.env.example` to `.env`, then `npm run dev`).
 
 **Can developers contribute?**
 Please open an issue or discussion to coordinate before submitting pull requests, as no standalone `CONTRIBUTING.md` file is configured yet.
 
-**Does it work without a Gemini API key or ERP credentials?**
-Yes. Core daily logging, offline heuristic text OCR, validation, dashboards, CSV/JSON/TXT/XLSX/DOCX/PDF exports, and downloadable ERP templates all work without external API keys. Gemini-powered multimodal OCR/Assistant and live OAuth ERP sync endpoints honestly return HTTP `503` naming the missing secret when credentials are unset.
+**Is it suitable for beginners?**
+Basic familiarity with Node.js, TypeScript, React, and REST APIs is recommended. You can explore the seeded `LOG-DEMO-014` demo log immediately without configuring any external API keys.
 
-**How is authentication handled today?**
-The backend enforces a 9-role RBAC permission matrix via the `x-sitelog-role` workspace preview header. Production multi-user login requires adding real authentication and hosted persistence as tracked in [`ROADMAP.md`](./ROADMAP.md).
+**Does it support APIs or integrations?**
+Yes. Core daily logging, offline heuristic text OCR, validation, dashboards, CSV/JSON/TXT/XLSX/DOCX/PDF/HTML exports, and downloadable ERP templates work out of the box. Gemini multimodal OCR/Assistant (`GEMINI_API_KEY`) and live OAuth 2.0 ERP sync endpoints (ADP, Paychex, QuickBooks, Sage, Procore) are implemented and honestly return HTTP `503` naming the missing secret until credentials are supplied.
 
 ---
 
 ## 🤝 Contributing
 
-Suggestions, documentation improvements, and bug reports are welcome via GitHub Issues and Discussions (note: a dedicated `CONTRIBUTING.md` file has not been added yet):
+Contributions, suggestions, documentation improvements, and bug reports are welcome via GitHub Issues and Discussions (note: a dedicated `CONTRIBUTING.md` file has not been added yet):
 
 1. Check existing issues and discussions first.
-2. Coordinate major changes before opening a pull request.
-3. Fork the repository and create a focused branch.
-4. Keep changes typed and add or update assertions in `scripts/verify_sitelog.ts`.
-5. Run `npm run lint`, `npm run build`, and `npx tsx scripts/verify_sitelog.ts` before submitting.
-6. Open a pull request with a clear summary of changes.
+2. Fork the repository.
+3. Create a focused feature or fix branch.
+4. Make changes and add or update assertions in `scripts/verify_sitelog.ts`.
+5. Run `npm run lint`, `npm run build`, and `npx tsx scripts/verify_sitelog.ts`.
+6. Open a pull request with a clear explanation.
 
 ---
 
-## 🐛 Issues & Feedback
+## 🐛 Issues and Feedback
 
 Found a bug or have a feature request?
 
 - Search existing issues at [Vedrathod21/sitelog-bridge/issues](https://github.com/Vedrathod21/sitelog-bridge/issues) before opening a new one.
-- Include steps to reproduce, expected vs. actual behavior, Node.js/OS versions, and sanitized logs.
-- **Do not** post API keys, OAuth secrets, `.env` files, or sensitive personal/financial data in public issues.
+- Include steps to reproduce, expected behavior, actual behavior, environment details, and relevant sanitized logs.
+- **Do not** publish credentials, personal data, or security-sensitive information in public issues.
 
 ---
 
@@ -503,18 +517,19 @@ Found a bug or have a feature request?
 
 **Proprietary — Cloud Dynasty. All rights reserved © 2026.**
 
-No open-source `LICENSE` file currently exists in this repository; therefore, no license or reuse permission is granted to reproduce, redistribute, modify for commercial distribution, or commercially exploit original project materials unless explicitly authorized in writing by the founder. Third-party npm dependencies remain subject to their respective open-source licenses.
+No open-source `LICENSE` file currently exists in this repository. Do not assume that this project is open source or grants reuse permissions; no permission is granted to reproduce, redistribute, modify for commercial distribution, or commercially exploit original project materials unless explicitly authorized in writing by **Rathod Ved Manishkumar** (Cloud Dynasty). Third-party npm dependencies remain subject to their respective open-source licenses.
 
 ---
 
 ## ⭐ Support
 
-If this project inspires you or helps you learn:
+If this project is useful:
 
-- ⭐ Star the repository
-- 🐛 Report reproducible issues
-- 💡 Share practical suggestions via Discussions
-- 📣 Share it with developers and construction-tech builders
+- ⭐ Star the repository.
+- 🍴 Fork it and experiment.
+- 🐛 Report reproducible issues.
+- 💡 Suggest improvements.
+- 📣 Share it with developers who may benefit.
 
 <div align="center">
   <p><strong>BUILD · EXPERIMENT · ITERATE · SHARE</strong></p>
@@ -524,14 +539,14 @@ If this project inspires you or helps you learn:
 
 ---
 
-## 👤 Author & Credits
+## 👤 Author &amp; Credits
 
 **Rathod Ved Manishkumar**
-Independent technology enthusiast exploring AI, software development, automation, and digital innovation.
+Independent technology enthusiast exploring AI, software development, automation, and open-source innovation.
 
-### Ownership & Intellectual Property
+### Ownership &amp; Intellectual Property
 
-Cloud Dynasty is an independent technology vision and personal project initiative founded and developed by **Rathod Ved Manishkumar**. The name, identity, concepts, branding, and original materials associated with Cloud Dynasty are presented as part of an ongoing personal initiative.
+Cloud Dynasty is an independent technology vision and personal project initiative founded and developed by **Rathod Ved Manishkumar**.
 
 - **Project Status:** Independent / In Development
 - **Founder &amp; Creator:** Rathod Ved Manishkumar
@@ -539,7 +554,6 @@ Cloud Dynasty is an independent technology vision and personal project initiativ
 - **Trademark Status:** Not currently claimed as a registered trademark.
 
 **© 2026 Cloud Dynasty. All rights reserved.**
-Unless otherwise stated, no permission is granted to reproduce, redistribute, or commercially exploit original project materials. Third-party components remain subject to their respective licenses.
 
 - **GitHub:** [https://github.com/Vedrathod21](https://github.com/Vedrathod21)
 - **LinkedIn:** [https://www.linkedin.com/in/ved-rathod-583b6b37a/](https://www.linkedin.com/in/ved-rathod-583b6b37a/)
@@ -551,12 +565,12 @@ Unless otherwise stated, no permission is granted to reproduce, redistribute, or
 
 Built using open-source packages including React, Vite, Express, TypeScript, Tailwind CSS, Recharts, Lucide React, Zod, `@google/genai`, `exceljs`, `docx`, `pdfkit`, and `cookie-parser`.
 
-<!-- ========================= SEO & PUBLISHING NOTES ========================= -->
+<!-- ========================= SEO & PUBLISHING CHECKLIST ========================= -->
 <!--
 Primary keyword: construction daily log platform
 Secondary keywords: construction OCR timesheet, payroll job-cost export, site operations management
 Technology keywords: TypeScript, React, Vite, Express, Node.js, Tailwind CSS, Gemini API
 Use-case keywords: field-to-office reporting, offline construction logs, ADP Paychex QuickBooks Sage Procore integration
-Note: Repository descriptions, topics, README clarity, and social preview improve discoverability; they do not guarantee search ranking.
+SEO note: GitHub repository descriptions, topics, README content, and social preview can improve clarity and discoverability. They do not guarantee search ranking. Do not add hidden keyword stuffing or misleading metadata.
 -->
 <!-- End of README -->
