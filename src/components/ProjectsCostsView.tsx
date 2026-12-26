@@ -37,6 +37,7 @@ export function ProjectsView({
   const [mTitle, setMTitle] = useState('');
   const [mOwner, setMOwner] = useState('');
   const [mDue, setMDue] = useState('');
+  const [confirmDeleteMilestoneId, setConfirmDeleteMilestoneId] = useState<string | null>(null);
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,17 +210,38 @@ export function ProjectsView({
                     <option value="completed">completed</option>
                     <option value="delayed">delayed</option>
                   </select>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await api.deleteMilestone(m.milestone_id);
-                      await onRefresh();
-                    }}
-                    className="p-1 text-[var(--cd-text-muted)] hover:text-red-500"
-                    aria-label={`Delete ${m.title}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {confirmDeleteMilestoneId === m.milestone_id ? (
+                    <span className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.deleteMilestone(m.milestone_id);
+                          setConfirmDeleteMilestoneId(null);
+                          await onRefresh();
+                          onNotify('success', 'Milestone removed.');
+                        }}
+                        className="rounded border border-red-500/60 bg-red-500/15 px-2 py-0.5 text-[10px] font-medium text-red-400"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteMilestoneId(null)}
+                        className="rounded border border-[var(--cd-border)] px-2 py-0.5 text-[10px] text-[var(--cd-text-muted)]"
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteMilestoneId(m.milestone_id)}
+                      className="p-1 text-[var(--cd-text-muted)] hover:text-red-500"
+                      aria-label={`Delete ${m.title}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -265,6 +287,7 @@ export function CostsView({
   const [exVendor, setExVendor] = useState('');
   const [exDesc, setExDesc] = useState('');
   const [exAmount, setExAmount] = useState('');
+  const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
 
   const handleSavePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -386,14 +409,35 @@ export function CostsView({
           {budgets.length === 0 ? (
             <div className="px-5 py-8 text-center text-[var(--cd-text-muted)]">No cost-code budgets configured yet.</div>
           ) : (
-            budgets.map((b) => (
-              <div key={`${b.project_id}|${b.cost_code}`} className="flex items-center justify-between px-5 py-3">
-                <span className="font-mono text-[var(--cd-text)]">{b.project_id} · {b.cost_code}</span>
-                <span className="font-mono tabular-nums text-[var(--cd-text-secondary)]">
-                  {formatCurrency(b.budget_cents, policy.currency)} · {b.planned_hours}h planned
-                </span>
-              </div>
-            ))
+            budgets.map((b) => {
+              const spentCents = expenses
+                .filter((x) => x.project_id === b.project_id && x.cost_code === b.cost_code)
+                .reduce((acc, x) => acc + x.amount_cents, 0);
+              const varianceCents = b.budget_cents - spentCents;
+              const utilPct =
+                b.budget_cents > 0 ? Math.round((spentCents / b.budget_cents) * 100) : null;
+              return (
+                <div key={`${b.project_id}|${b.cost_code}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+                  <div>
+                    <span className="font-mono font-semibold text-[var(--cd-text)]">
+                      {b.project_id} · {b.cost_code}
+                    </span>
+                    <span className="ml-2 text-[11px] text-[var(--cd-text-muted)]">
+                      {b.planned_hours}h planned
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] tabular-nums text-[var(--cd-text-secondary)]">
+                    Budget {formatCurrency(b.budget_cents, policy.currency)} · Expenses{' '}
+                    {formatCurrency(spentCents, policy.currency)} ·{' '}
+                    <span className={varianceCents < 0 ? 'text-red-400' : 'text-emerald-500'}>
+                      {varianceCents < 0 ? 'Over ' : 'Rem '}
+                      {formatCurrency(Math.abs(varianceCents), policy.currency)}
+                    </span>
+                    {utilPct !== null ? ` (${utilPct}%)` : ''}
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       </div>
@@ -452,17 +496,38 @@ export function CostsView({
                   <span className="font-mono font-semibold tabular-nums text-[var(--cd-text)]">
                     {formatCurrency(ex.amount_cents, policy.currency)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await api.deleteExpense(ex.expense_id);
-                      await onRefresh();
-                    }}
-                    className="p-1 text-[var(--cd-text-muted)] hover:text-red-500"
-                    aria-label={`Delete expense ${ex.vendor}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {confirmDeleteExpenseId === ex.expense_id ? (
+                    <span className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.deleteExpense(ex.expense_id);
+                          setConfirmDeleteExpenseId(null);
+                          await onRefresh();
+                          onNotify('success', 'Expense deleted.');
+                        }}
+                        className="rounded border border-red-500/60 bg-red-500/15 px-2 py-0.5 text-[10px] font-medium text-red-400"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteExpenseId(null)}
+                        className="rounded border border-[var(--cd-border)] px-2 py-0.5 text-[10px] text-[var(--cd-text-muted)]"
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteExpenseId(ex.expense_id)}
+                      className="p-1 text-[var(--cd-text-muted)] hover:text-red-500"
+                      aria-label={`Delete expense ${ex.vendor}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))

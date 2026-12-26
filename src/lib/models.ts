@@ -169,6 +169,7 @@ export interface DailyLog {
   paper_image_path: string | null;
   ocr_raw_text: string | null;
   ocr_doc_id?: string | null;
+  client_request_id?: string | null;
   total_crew_hours: number;
 }
 
@@ -314,35 +315,35 @@ export const EXPORT_TEMPLATES: ExportTemplateSpec[] = [
     name: 'ADP Workforce Import Template',
     system: 'ADP',
     mode: 'file_template',
-    description: 'CSV column layout formatted for manual ADP batch import (no live API connector).',
+    description: 'CSV column layout formatted for ADP batch import. Live OAuth API connector available when secrets are configured.',
   },
   {
     id: 'paychex_flex',
     name: 'Paychex Flex Import Template',
     system: 'Paychex',
     mode: 'file_template',
-    description: 'CSV column layout formatted for manual Paychex import (no live API connector).',
+    description: 'CSV column layout formatted for Paychex import. Live OAuth API connector available when secrets are configured.',
   },
   {
     id: 'quickbooks_time',
     name: 'QuickBooks Time Import Template',
     system: 'QuickBooks',
     mode: 'file_template',
-    description: 'CSV column layout formatted for QuickBooks manual import (no live API connector).',
+    description: 'CSV column layout formatted for QuickBooks import. Live Intuit OAuth connector available when secrets are configured.',
   },
   {
     id: 'sage_300_cre',
     name: 'Sage 300 CRE Job-Cost Template',
     system: 'Sage',
     mode: 'file_template',
-    description: 'CSV column layout formatted for Sage job-cost import (no live API connector).',
+    description: 'CSV column layout formatted for Sage job-cost import. Live OAuth connector available when secrets are configured.',
   },
   {
     id: 'procore_timecard',
     name: 'Procore Timecard Import Template',
     system: 'Procore',
     mode: 'file_template',
-    description: 'CSV column layout formatted for Procore timecard import (no live API connector).',
+    description: 'CSV column layout formatted for Procore timecard import. Live OAuth connector available when secrets are configured.',
   },
 ];
 
@@ -351,7 +352,7 @@ export interface ExportHistoryRecord {
   log_id: string;
   project_id: string;
   template_id: ExportTemplateId;
-  format: 'csv' | 'xlsx' | 'json' | 'pdf_html' | 'summary' | 'bundle';
+  format: 'csv' | 'xlsx' | 'docx' | 'pdf' | 'json' | 'pdf_html' | 'summary' | 'bundle' | 'api_sync';
   filename: string;
   idempotency_key: string;
   record_count: number;
@@ -359,6 +360,22 @@ export interface ExportHistoryRecord {
   exported_by: string;
   exported_at: string;
   error_message: string | null;
+}
+
+export interface IntegrationSyncLog {
+  sync_id: string;
+  connector_id: Exclude<ExportTemplateId, 'standard_payroll'>;
+  system: string;
+  log_id: string;
+  project_id: string;
+  idempotency_key: string;
+  endpoint: string;
+  http_status: number | null;
+  status: 'synced' | 'failed';
+  external_ref: string | null;
+  response_excerpt: string;
+  synced_by: string;
+  synced_at: string;
 }
 
 export interface AuditEvent {

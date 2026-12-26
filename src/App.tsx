@@ -23,6 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import { api, setClientActor } from './lib/api.ts';
+import { CloudDynastyEmblem } from './components/CloudDynastyEmblem.tsx';
+import { BrandArchitectureView } from './components/BrandArchitectureView.tsx';
 import type { DailyLogWithIssues, RoleMeta } from './lib/api.ts';
 import { DEFAULT_PAYROLL_POLICY, ROLE_LABELS } from './lib/models.ts';
 import type {
@@ -53,6 +55,16 @@ import { CostsView, ProjectsView } from './components/ProjectsCostsView.tsx';
 import { OperationsView } from './components/OperationsView.tsx';
 import { GovernanceView } from './components/GovernanceView.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
+import { VoiceInputButton } from './components/VoiceInputButton.tsx';
+import { OfflineSyncBar } from './components/OfflineSyncBar.tsx';
+import { suggestCostCodes } from './lib/costCodeSuggest.ts';
+import {
+  enqueueOfflineLog,
+  loadOfflineQueue,
+  removeOfflineDraft,
+  updateOfflineDraftError,
+} from './lib/offlineQueue.ts';
+import type { OfflineLogDraft } from './lib/offlineQueue.ts';
 
 type NavView =
   | 'dashboard'
@@ -64,7 +76,8 @@ type NavView =
   | 'workforce'
   | 'operations'
   | 'codes'
-  | 'governance';
+  | 'governance'
+  | 'brand';
 
 const NAV_ITEMS: Array<{ id: NavView; label: string; icon: typeof BarChart3 }> = [
   { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
@@ -77,6 +90,7 @@ const NAV_ITEMS: Array<{ id: NavView; label: string; icon: typeof BarChart3 }> =
   { id: 'operations', label: 'Operations', icon: Wrench },
   { id: 'codes', label: 'Cost Codes', icon: Layers },
   { id: 'governance', label: 'Governance', icon: Shield },
+  { id: 'brand', label: 'Cloud Dynasty', icon: ShieldCheck },
 ];
 
 const VIEW_LABELS: Record<NavView, string> = {
@@ -90,6 +104,7 @@ const VIEW_LABELS: Record<NavView, string> = {
   operations: 'Safety, Equipment & Materials',
   codes: 'Cost Codes',
   governance: 'Audit, Roles & Exports',
+  brand: 'Brand Architecture',
 };
 
 export default function App() {
@@ -98,6 +113,24 @@ export default function App() {
   const [isDark, setIsDark] = useState(true);
   const [activeRole, setActiveRole] = useState<UserRole>('super_admin');
   const [projectFilter, setProjectFilter] = useState<string>('');
+  const [dashDateFrom, setDashDateFrom] = useState<string>('');
+  const [dashDateTo, setDashDateTo] = useState<string>('');
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [offlineQueue, setOfflineQueue] = useState<OfflineLogDraft[]>(() => loadOfflineQueue());
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const [scrollPct, setScrollPct] = useState(0);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const max = doc.scrollHeight - doc.clientHeight;
+      setScrollPct(max > 0 ? Math.min(100, Math.max(0, (window.scrollY / max) * 100)) : 0);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
@@ -132,6 +165,7 @@ export default function App() {
   const [newPayType, setNewPayType] = useState<PayType>('regular');
   const [newNotes, setNewNotes] = useState('');
   const [approverName, setApproverName] = useState('James Rivera');
+  const [confirmDeleteEntryId, setConfirmDeleteEntryId] = useState<string | null>(null);
 
   // New log modal
   const [showNewLogModal, setShowNewLogModal] = useState(false);
@@ -173,8 +207,14 @@ export default function App() {
   }, []);
 
   const refreshWorkspace = useCallback(
-    async (preferredLogId?: string, filterProj?: string) => {
+    async (
+      preferredLogId?: string,
+      filterProj?: string,
+      dateRange?: { from?: string; to?: string },
+    ) => {
       const pf = filterProj !== undefined ? filterProj : projectFilter;
+      const df = dateRange?.from !== undefined ? dateRange.from : dashDateFrom;
+      const dt = dateRange?.to !== undefined ? dateRange.to : dashDateTo;
       try {
         const [
           metaRes,
@@ -190,7 +230,11 @@ export default function App() {
           expRes,
         ] = await Promise.all([
           api.getMeta(),
-          api.getDashboard({ project_id: pf || undefined }),
+          api.getDashboard({
+            project_id: pf || undefined,
+            date_from: df || undefined,
+            date_to: dt || undefined,
+          }),
           api.listProjects(),
           api.listLogs(pf || undefined),
           api.listCostCodes(),
@@ -241,12 +285,51 @@ export default function App() {
         setLoading(false);
       }
     },
-    [notify, projectFilter],
+    [notify, projectFilter, dashDateFrom, dashDateTo],
   );
 
   useEffect(() => {
     refreshWorkspace();
   }, [refreshWorkspace]);
+
+  const handleSyncOfflineQueue = useCallback(async () => {
+    const items = loadOfflineQueue();
+    if (items.length === 0 || syncingQueue) return;
+    setSyncingQueue(true);
+    let syncedCount = 0;
+    for (const draft of items) {
+      try {
+        await api.createLog({
+          ...draft.payload,
+          client_request_id: draft.client_request_id,
+        });
+        setOfflineQueue(removeOfflineDraft(draft.client_request_id));
+        syncedCount += 1;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Sync failed';
+        setOfflineQueue(updateOfflineDraftError(draft.client_request_id, msg));
+      }
+    }
+    setSyncingQueue(false);
+    if (syncedCount > 0) {
+      await refreshWorkspace();
+      notify('success', `Synced ${syncedCount} offline draft(s) without duplicates.`);
+    }
+  }, [notify, refreshWorkspace, syncingQueue]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      handleSyncOfflineQueue();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [handleSyncOfflineQueue]);
 
   const handleRoleChange = (role: UserRole) => {
     setActiveRole(role);
@@ -384,17 +467,25 @@ export default function App() {
     }
   };
 
-  const handleMarkExported = async (templateId: ExportTemplateId) => {
+  const handleMarkExported = async (
+    templateId: ExportTemplateId,
+    overrideUnapproved = false,
+  ) => {
     if (!selectedLog) return;
     setExporting(true);
     try {
-      const res = await api.exportLog(selectedLog.log_id, templateId);
+      const res = await api.exportLog(selectedLog.log_id, templateId, overrideUnapproved);
       await syncLogState(res.log, res.issues);
       setExportBundle(res.bundle);
       setExportIssues(res.issues);
       const expRes = await api.listExportHistory();
       setExportHistory(expRes.history);
-      notify('success', 'Export bundle finalized and recorded in history.');
+      notify(
+        'success',
+        overrideUnapproved
+          ? 'Export finalized with explicit override (recorded in audit log).'
+          : 'Export bundle finalized and recorded in history.',
+      );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Export failed.');
     } finally {
@@ -405,20 +496,34 @@ export default function App() {
   const handleCreateBlankLog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!blankProjectId.trim() || !blankProjectName.trim()) return;
+    const payload = {
+      project_id: blankProjectId.trim(),
+      project_name: blankProjectName.trim(),
+      log_date: blankDate,
+      superintendent: blankSuper.trim(),
+      weather: blankWeather.trim(),
+    };
+    if (!navigator.onLine) {
+      setOfflineQueue(enqueueOfflineLog(payload, 'Queued while offline'));
+      setShowNewLogModal(false);
+      notify('success', 'Saved draft offline — will sync safely when back online.');
+      return;
+    }
     try {
-      const res = await api.createLog({
-        project_id: blankProjectId.trim(),
-        project_name: blankProjectName.trim(),
-        log_date: blankDate,
-        superintendent: blankSuper.trim(),
-        weather: blankWeather.trim(),
-      });
+      const res = await api.createLog(payload);
       setShowNewLogModal(false);
       setView('logs');
       await refreshWorkspace(res.log.log_id);
       notify('success', `Created daily log #${res.log.log_id}.`);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Could not create log.');
+      const msg = err instanceof Error ? err.message : 'Could not create log.';
+      if (err instanceof TypeError) {
+        setOfflineQueue(enqueueOfflineLog(payload, msg));
+        setShowNewLogModal(false);
+        notify('error', 'Network unavailable — draft saved locally for retry sync.');
+      } else {
+        notify('error', msg);
+      }
     }
   };
 
@@ -476,16 +581,23 @@ export default function App() {
   const renderSidebarContent = () => (
     <div className="flex h-full flex-col justify-between p-4">
       <div>
-        <div className="mb-6 px-2 pt-1">
-          <div className="text-sm font-bold tracking-[0.14em] text-[var(--cd-text)]">
-            SITELOG BRIDGE
+        <button
+          type="button"
+          onClick={() => navigate('brand')}
+          className="mb-6 flex w-full items-center gap-3 px-2 pt-1 text-left transition hover:opacity-90"
+        >
+          <CloudDynastyEmblem size={36} className="shrink-0" />
+          <div className="min-w-0">
+            <div className="truncate font-heading text-base font-semibold tracking-[0.12em] text-[var(--cd-text)]">
+              SITELOG BRIDGE
+            </div>
+            <p className="font-label text-[9px] tracking-[0.18em] text-[var(--cd-accent)]">
+              CLOUD DYNASTY
+            </p>
           </div>
-          <p className="mt-0.5 text-[11px] text-[var(--cd-text-muted)]">
-            Cloud Dynasty
-          </p>
-        </div>
+        </button>
 
-        <nav className="space-y-1">
+        <nav className="space-y-0.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -493,8 +605,9 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                data-active={active ? 'true' : 'false'}
                 onClick={() => navigate(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition ${
+                className={`cd-nav-link flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
                   active
                     ? 'bg-[var(--cd-accent-bg)] text-[var(--cd-text)]'
                     : 'text-[var(--cd-text-secondary)] hover:bg-[var(--cd-surface-subtle)] hover:text-[var(--cd-text)]'
@@ -508,9 +621,13 @@ export default function App() {
         </nav>
       </div>
 
-      <div className="border-t border-[var(--cd-border)] px-2 pt-4 text-[11px] text-[var(--cd-text-muted)]">
-        <p className="font-medium text-[var(--cd-text-secondary)]">Beyond Boundaries.</p>
-        <p>Beyond Time.</p>
+      <div className="border-t border-[var(--cd-border)] px-2 pt-4">
+        <p className="font-display text-sm italic text-[var(--cd-text-secondary)]">
+          Beyond Boundaries. Beyond Time.
+        </p>
+        <p className="mt-1 font-label text-[9px] tracking-[0.14em] text-[var(--cd-text-muted)]">
+          ONE ETERNAL DYNASTY
+        </p>
       </div>
     </div>
   );
@@ -561,8 +678,16 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-[var(--cd-border)] bg-[var(--cd-surface)]/95 px-5 py-3 backdrop-blur">
+        {/* Top Bar — Transparent Midnight Glass with Celestial Scroll Progress */}
+        <header className="cd-glass sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-[var(--cd-border)] px-5 py-3">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0 left-0 h-[1.5px] transition-all duration-150"
+            style={{
+              width: `${scrollPct}%`,
+              background: 'linear-gradient(90deg, #315D91, #C8A96B, #6550A0)',
+            }}
+          />
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -573,8 +698,13 @@ export default function App() {
               <Menu className="h-4 w-4" />
             </button>
             <div className="truncate text-sm">
-              <span className="text-[var(--cd-text-muted)]">Cloud Dynasty / </span>
-              <span className="font-semibold text-[var(--cd-text)]">{VIEW_LABELS[view]}</span>
+              <span className="font-label text-[11px] tracking-[0.12em] text-[var(--cd-accent)]">
+                CLOUD DYNASTY
+              </span>
+              <span className="mx-2 text-[var(--cd-border)]">/</span>
+              <span className="font-heading text-lg font-semibold tracking-[0.02em] text-[var(--cd-text)]">
+                {VIEW_LABELS[view]}
+              </span>
             </div>
           </div>
 
@@ -586,7 +716,7 @@ export default function App() {
                 setProjectFilter(next);
                 refreshWorkspace(undefined, next);
               }}
-              className="hidden rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2.5 py-1.5 text-xs text-[var(--cd-text)] sm:block"
+              className="hidden rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2.5 py-1.5 font-label text-xs text-[var(--cd-text)] sm:block"
               aria-label="Filter by project"
             >
               <option value="">All Projects</option>
@@ -607,7 +737,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowNewLogModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#c8a96b] px-3.5 py-2 text-xs font-semibold text-[#030509] whitespace-nowrap transition hover:bg-[#d9be85]"
+              className="cd-btn-sovereign inline-flex items-center gap-1.5 rounded-lg px-4 py-2 font-nav text-xs font-semibold tracking-[0.03em] whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
               New Log
@@ -645,6 +775,13 @@ export default function App() {
         )}
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-5">
+          <OfflineSyncBar
+            isOnline={isOnline}
+            queue={offlineQueue}
+            syncing={syncingQueue}
+            onSyncNow={handleSyncOfflineQueue}
+            onDiscard={(id) => setOfflineQueue(removeOfflineDraft(id))}
+          />
           {loading ? (
             <div className="flex h-64 items-center justify-center rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] text-sm text-[var(--cd-text-muted)]">
               Loading SITELOG BRIDGE workspace...
@@ -654,6 +791,13 @@ export default function App() {
               metrics={metrics}
               policy={policy}
               isDark={isDark}
+              dateFrom={dashDateFrom}
+              dateTo={dashDateTo}
+              onDateRangeChange={(from, to) => {
+                setDashDateFrom(from);
+                setDashDateTo(to);
+                refreshWorkspace(undefined, undefined, { from, to });
+              }}
               onOpenLog={(id) => {
                 setView('logs');
                 handleSelectLog(id);
@@ -702,6 +846,8 @@ export default function App() {
               onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
               onNotify={notify}
             />
+          ) : view === 'brand' ? (
+            <BrandArchitectureView onNavigate={navigate} />
           ) : view === 'governance' ? (
             <GovernanceView
               events={auditEvents}
@@ -972,7 +1118,19 @@ export default function App() {
 
                       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
                         <div>
-                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Work Performed</label>
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <label className="text-[11px] text-[var(--cd-text-muted)]">Work Performed</label>
+                            <VoiceInputButton
+                              label="Dictate"
+                              onTranscript={(text) => {
+                                const next = selectedLog.work_performed
+                                  ? `${selectedLog.work_performed.trim()} ${text}`
+                                  : text;
+                                setSelectedLog({ ...selectedLog, work_performed: next });
+                                handleMetaBlur('work_performed', next);
+                              }}
+                            />
+                          </div>
                           <textarea
                             rows={2}
                             value={selectedLog.work_performed}
@@ -1146,14 +1304,36 @@ export default function App() {
                                         : entry.approved_by || 'Pending'}
                                   </td>
                                   <td className="px-3 py-2.5 text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteEntry(entry.entry_id)}
-                                      className="p-1 text-[var(--cd-text-muted)] hover:text-red-500"
-                                      aria-label={`Remove ${entry.employee_name}`}
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
+                                    {confirmDeleteEntryId === entry.entry_id ? (
+                                      <span className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            await handleDeleteEntry(entry.entry_id);
+                                            setConfirmDeleteEntryId(null);
+                                          }}
+                                          className="rounded border border-red-500/60 bg-red-500/15 px-1.5 py-0.5 text-[10px] font-medium text-red-400"
+                                        >
+                                          Confirm
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteEntryId(null)}
+                                          className="rounded border border-[var(--cd-border)] px-1.5 py-0.5 text-[10px] text-[var(--cd-text-muted)]"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteEntryId(entry.entry_id)}
+                                        className="p-1 text-[var(--cd-text-muted)] hover:text-red-500"
+                                        aria-label={`Remove ${entry.employee_name}`}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
                                   </td>
                                 </tr>
                               ))
@@ -1177,6 +1357,30 @@ export default function App() {
                           <select value={newCostCode} onChange={(e) => setNewCostCode(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 font-mono text-xs text-[var(--cd-text)]">
                             {costCodes.map((cc) => <option key={cc.code} value={cc.code}>{cc.code} — {cc.description}</option>)}
                           </select>
+                          {(() => {
+                            const suggested = suggestCostCodes(
+                              `${newNotes} ${selectedLog?.work_performed || ''}`,
+                              costCodes,
+                              2,
+                            ).filter((s) => s.code !== newCostCode);
+                            if (suggested.length === 0) return null;
+                            return (
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                <span className="text-[10px] text-[var(--cd-text-muted)]">Suggested:</span>
+                                {suggested.map((s) => (
+                                  <button
+                                    key={s.code}
+                                    type="button"
+                                    onClick={() => setNewCostCode(s.code)}
+                                    title={`Matched: ${s.matched_keywords.join(', ')}`}
+                                    className="rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--cd-accent)] hover:border-[var(--cd-accent)]"
+                                  >
+                                    {s.code}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
                         <div className="sm:col-span-1">
                           <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Reg</label>
@@ -1304,6 +1508,7 @@ export default function App() {
       {exportBundle && selectedLog && (
         <ExportPanel
           logId={selectedLog.log_id}
+          logStatus={selectedLog.status}
           bundle={exportBundle}
           issues={exportIssues}
           templates={templates}

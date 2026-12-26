@@ -17,6 +17,9 @@ interface DashboardViewProps {
   metrics: DashboardMetrics | null;
   policy: PayrollPolicy;
   isDark: boolean;
+  dateFrom: string;
+  dateTo: string;
+  onDateRangeChange: (from: string, to: string) => void;
   onOpenLog: (logId: string) => void;
   onNavigate: (view: string) => void;
 }
@@ -27,6 +30,9 @@ export function DashboardView({
   metrics,
   policy,
   isDark,
+  dateFrom,
+  dateTo,
+  onDateRangeChange,
   onOpenLog,
   onNavigate,
 }: DashboardViewProps) {
@@ -45,7 +51,63 @@ export function DashboardView({
   const tooltipText = isDark ? '#f4f3ef' : '#0f172a';
 
   return (
-    <div className="space-y-6">
+    <div className="cd-reveal space-y-6">
+      {/* Subtle Cloud Dynasty Editorial Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--cd-border)] pb-4">
+        <div>
+          <p className="font-label text-[10px] tracking-[0.2em] text-[var(--cd-accent)]">
+            CLOUD DYNASTY · SITELOG BRIDGE
+          </p>
+          <h1 className="mt-1 font-heading text-3xl font-semibold tracking-[0.01em] text-[var(--cd-text)]">
+            Field Operations <span className="font-display font-normal italic text-[var(--cd-text-secondary)]">Overview</span>
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('brand')}
+          className="inline-flex items-center gap-1 font-nav text-xs font-medium text-[var(--cd-text-muted)] transition hover:text-[var(--cd-accent)]"
+        >
+          Beyond Boundaries. Beyond Time.
+          <ArrowUpRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Live Date-Range Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--cd-border)] bg-[var(--cd-surface)] px-4 py-3 text-xs">
+        <span className="font-medium text-[var(--cd-text-secondary)]">
+          Analytics Window (live from stored logs)
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-[var(--cd-text-muted)]">
+            From
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => onDateRangeChange(e.target.value, dateTo)}
+              className="rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 font-mono text-xs text-[var(--cd-text)]"
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-[var(--cd-text-muted)]">
+            To
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => onDateRangeChange(dateFrom, e.target.value)}
+              className="rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 font-mono text-xs text-[var(--cd-text)]"
+            />
+          </label>
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => onDateRangeChange('', '')}
+              className="rounded-lg border border-[var(--cd-border)] px-2.5 py-1 text-[11px] text-[var(--cd-text-secondary)] hover:border-[var(--cd-accent)] hover:text-[var(--cd-text)]"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* KPI Grid (Single-Elevation, Zero-Pill, Tabular Numerals) */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-5">
@@ -162,12 +224,12 @@ export function DashboardView({
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
                   <XAxis
                     dataKey="code"
-                    tick={{ fill: axisTick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                    tick={{ fill: axisTick, fontSize: 11, fontFamily: 'IBM Plex Mono' }}
                     axisLine={{ stroke: gridStroke }}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fill: axisTick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                    tick={{ fill: axisTick, fontSize: 11, fontFamily: 'IBM Plex Mono' }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -220,12 +282,12 @@ export function DashboardView({
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
                   <XAxis
                     dataKey="date"
-                    tick={{ fill: axisTick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                    tick={{ fill: axisTick, fontSize: 11, fontFamily: 'IBM Plex Mono' }}
                     axisLine={{ stroke: gridStroke }}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fill: axisTick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                    tick={{ fill: axisTick, fontSize: 11, fontFamily: 'IBM Plex Mono' }}
                     axisLine={false}
                     tickLine={false}
                   />

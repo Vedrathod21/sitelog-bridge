@@ -8,6 +8,7 @@ import type {
   ExportHistoryRecord,
   ExportTemplateId,
   ExportTemplateSpec,
+  IntegrationSyncLog,
   MaterialRecord,
   OcrDocumentRecord,
   PayType,
@@ -26,6 +27,22 @@ import type { ExportBundle } from './exportEngine.ts';
 
 export interface DailyLogWithIssues extends DailyLog {
   validation_issues?: string[];
+}
+
+export interface ConnectorStatus {
+  id: Exclude<ExportTemplateId, 'standard_payroll'>;
+  system: string;
+  name: string;
+  auth_flow: 'oauth_auth_code' | 'client_credentials';
+  configured: boolean;
+  connected: boolean;
+  oauth_session_active: boolean;
+  realm_id: string | null;
+  connected_at: string | null;
+  missing_env: string[];
+  extra_env_vars: string[];
+  developer_portal: string;
+  description: string;
 }
 
 export interface RoleMeta {
@@ -48,6 +65,7 @@ export function getClientActor() {
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    credentials: 'include',
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -138,8 +156,9 @@ export const api = {
     equipment?: string;
     materials_received?: string;
     visitors?: string;
+    client_request_id?: string;
   }) =>
-    request<{ log: DailyLog; issues: string[] }>('/api/logs', {
+    request<{ log: DailyLog; deduplicated?: boolean; issues: string[] }>('/api/logs', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -251,15 +270,30 @@ export const api = {
       template_id: ExportTemplateId;
       template_csv: { filename: string; csv: string };
     }>(`/api/logs/${encodeURIComponent(logId)}/export/preview?template=${encodeURIComponent(templateId)}`),
-  exportLog: (logId: string, template_id: ExportTemplateId = 'standard_payroll') =>
+  exportLog: (
+    logId: string,
+    template_id: ExportTemplateId = 'standard_payroll',
+    override_unapproved = false,
+  ) =>
     request<{ log: DailyLog; bundle: ExportBundle; issues: string[]; record: ExportHistoryRecord }>(
       `/api/logs/${encodeURIComponent(logId)}/export`,
-      { method: 'POST', body: JSON.stringify({ template_id }) },
+      { method: 'POST', body: JSON.stringify({ template_id, override_unapproved }) },
     ),
   listExportHistory: () =>
     request<{ history: ExportHistoryRecord[]; templates: ExportTemplateSpec[] }>('/api/exports/history'),
 
   listCostCodes: () => request<{ cost_codes: CostCode[] }>('/api/cost-codes'),
+  suggestCostCodes: (text: string) =>
+    request<{
+      suggestions: Array<{
+        code: string;
+        description: string;
+        matched_keywords: string[];
+        score: number;
+        basis: 'keyword_match';
+      }>;
+      note: string;
+    }>(`/api/cost-codes/suggest?text=${encodeURIComponent(text)}`),
   addCostCode: (payload: { code: string; description: string; phase?: string }) =>
     request<{ cost_code: CostCode; cost_codes: CostCode[] }>('/api/cost-codes', {
       method: 'POST',
@@ -352,5 +386,32 @@ export const api = {
     request<{ answer: string; model: string }>('/api/ai/assistant', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  listConnectors: () =>
+    request<{
+      connectors: ConnectorStatus[];
+      sync_logs: IntegrationSyncLog[];
+      callback_url: string;
+    }>('/api/integrations'),
+  getConnectorAuthUrl: (connectorId: ConnectorStatus['id']) =>
+    request<{ url: string }>(`/api/integrations/${encodeURIComponent(connectorId)}/auth-url`),
+  disconnectConnector: (connectorId: ConnectorStatus['id']) =>
+    request<{ ok: boolean }>(`/api/integrations/${encodeURIComponent(connectorId)}/disconnect`, {
+      method: 'POST',
+    }),
+  syncLogToConnector: (
+    connectorId: ConnectorStatus['id'],
+    logId: string,
+    overrideUnapproved = false,
+  ) =>
+    request<{
+      ok: boolean;
+      deduplicated?: boolean;
+      sync_log: IntegrationSyncLog;
+      error?: string;
+    }>(`/api/integrations/${encodeURIComponent(connectorId)}/sync/${encodeURIComponent(logId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ override_unapproved: overrideUnapproved }),
     }),
 };

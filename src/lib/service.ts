@@ -23,6 +23,7 @@ import type {
   EquipmentItem,
   ExportHistoryRecord,
   ExportTemplateId,
+  IntegrationSyncLog,
   MaterialRecord,
   OcrDocumentRecord,
   PayType,
@@ -54,6 +55,7 @@ interface PersistedState {
   materials: MaterialRecord[];
   ocr_documents: OcrDocumentRecord[];
   export_history: ExportHistoryRecord[];
+  integration_sync_logs?: IntegrationSyncLog[];
   audit_events: AuditEvent[];
 }
 
@@ -116,16 +118,20 @@ export class SiteLogService {
   private materials = new Map<string, MaterialRecord>();
   private ocrDocuments = new Map<string, OcrDocumentRecord>();
   private exportHistory: ExportHistoryRecord[] = [];
+  private integrationSyncLogs: IntegrationSyncLog[] = [];
   private auditEvents: AuditEvent[] = [];
 
   constructor(options: { seedDemo?: boolean; storePath?: string | null } = {}) {
     const seedDemo = options.seedDemo ?? true;
+    const isVercel = Boolean(process.env.VERCEL);
     this.storePath =
       options.storePath === null
         ? null
         : options.storePath ||
           process.env.SITELOG_DATA_PATH ||
-          path.resolve(process.cwd(), 'data', 'sitelog_store.json');
+          (isVercel
+            ? path.join('/tmp', 'sitelog_store.json')
+            : path.resolve(process.cwd(), 'data', 'sitelog_store.json'));
 
     const loaded = this.loadFromDisk();
     if (!loaded) {
@@ -140,6 +146,12 @@ export class SiteLogService {
       }
       this.persist();
     }
+  }
+
+  getStorageMode(): string {
+    if (!this.storePath) return 'in-memory';
+    if (process.env.VERCEL && !process.env.SITELOG_DATA_PATH) return 'vercel-ephemeral-tmp';
+    return 'local-json-atomic';
   }
 
   private seedOriginalDemo(): void {
@@ -205,6 +217,7 @@ export class SiteLogService {
       for (const mat of data.materials ?? []) this.materials.set(mat.material_id, mat);
       for (const doc of data.ocr_documents ?? []) this.ocrDocuments.set(doc.doc_id, doc);
       this.exportHistory = data.export_history ?? [];
+      this.integrationSyncLogs = data.integration_sync_logs ?? [];
       this.auditEvents = data.audit_events ?? [];
       return true;
     } catch (err) {
@@ -233,6 +246,7 @@ export class SiteLogService {
         materials: Array.from(this.materials.values()),
         ocr_documents: Array.from(this.ocrDocuments.values()),
         export_history: this.exportHistory,
+        integration_sync_logs: this.integrationSyncLogs.slice(0, 300),
         audit_events: this.auditEvents.slice(0, 500),
       };
       const tmp = `${this.storePath}.tmp`;
@@ -607,9 +621,17 @@ export class SiteLogService {
       equipment?: string;
       materials_received?: string;
       visitors?: string;
+      client_request_id?: string;
     },
     actor?: ActorContext,
   ): DailyLog {
+    if (params.client_request_id) {
+      for (const existing of this.logs.values()) {
+        if (existing.client_request_id === params.client_request_id) {
+          return existing;
+        }
+      }
+    }
     this.ensureProject(params.project_id, params.project_name, params.superintendent || '');
     const log = createDailyLog({
       project_id: params.project_id,
@@ -624,9 +646,12 @@ export class SiteLogService {
       equipment: params.equipment || '',
       materials_received: params.materials_received || '',
       visitors: params.visitors || '',
-      source: 'manual',
+      source: params.client_request_id ? 'offline_sync' : 'manual',
       status: 'draft',
     });
+    if (params.client_request_id) {
+      log.client_request_id = params.client_request_id;
+    }
     this.logs.set(log.log_id, log);
     this.recordAudit(
       actor,
@@ -634,7 +659,7 @@ export class SiteLogService {
       'daily_log',
       log.log_id,
       log.project_id,
-      `Created daily log for ${log.project_name} (${log.log_date}).`,
+      `Created daily log for ${log.project_name} (${log.log_date})${params.client_request_id ? ' via offline sync' : ''}.`,
     );
     this.persist();
     return log;
@@ -1089,10 +1114,39 @@ export class SiteLogService {
     logId: string,
     templateId: ExportTemplateId = 'standard_payroll',
     actor?: ActorContext,
-  ): { log: DailyLog; bundle: ExportBundle; issues: string[]; record: ExportHistoryRecord } | null {
+    options?: { overrideUnapproved?: boolean },
+  ):
+    | {
+        blocked: false;
+        log: DailyLog;
+        bundle: ExportBundle;
+        issues: string[];
+        record: ExportHistoryRecord;
+      }
+    | {
+        blocked: true;
+        reasons: string[];
+        issues: string[];
+      }
+    | null {
     const log = this.logs.get(logId);
     if (!log) return null;
     const issues = validateForPayroll(log.entries, this.payrollPolicy);
+    const reasons: string[] = [];
+    if (log.status !== 'approved' && log.status !== 'exported') {
+      reasons.push(`Log status is "${log.status}" (requires superintendent approval before finalizing export).`);
+    }
+    if (log.entries.some((e) => e.review_flagged)) {
+      reasons.push('One or more entries remain flagged for human OCR review.');
+    }
+    if (issues.length > 0) {
+      reasons.push(`${issues.length} validation issue(s) remain unresolved.`);
+    }
+
+    if (reasons.length > 0 && !options?.overrideUnapproved) {
+      return { blocked: true, reasons, issues };
+    }
+
     log.status = 'exported';
     for (const e of log.entries) {
       e.status = 'exported';
@@ -1121,14 +1175,55 @@ export class SiteLogService {
     this.exportHistory.unshift(record);
     this.recordAudit(
       actor,
-      'export_bundle',
+      reasons.length > 0 ? 'export_bundle_override' : 'export_bundle',
       'export',
       record.export_id,
       log.project_id,
-      `Exported same-day bundle (${templateId}, ${log.entries.length} entries) for log #${log.log_id}.`,
+      reasons.length > 0
+        ? `Exported bundle WITH EXPLICIT OVERRIDE (${templateId}, ${log.entries.length} entries) for log #${log.log_id}: ${reasons.join(' ')}`
+        : `Exported same-day bundle (${templateId}, ${log.entries.length} entries) for log #${log.log_id}.`,
     );
     this.persist();
-    return { log, bundle, issues, record };
+    return { blocked: false, log, bundle, issues, record };
+  }
+
+  getBackupSnapshot(actor?: ActorContext): {
+    exported_at: string;
+    schema_version: number;
+    state: PersistedState;
+  } {
+    const exported_at = new Date().toISOString();
+    this.recordAudit(
+      actor,
+      'download_backup',
+      'system',
+      'backup',
+      null,
+      `Generated workspace JSON backup snapshot (${this.logs.size} logs, ${this.projects.size} projects).`,
+    );
+    this.persist();
+    return {
+      exported_at,
+      schema_version: 2,
+      state: {
+        schema_version: 2,
+        payroll_policy: this.payrollPolicy,
+        projects: Array.from(this.projects.values()),
+        milestones: Array.from(this.milestones.values()),
+        cost_codes: Array.from(this.costCodes.values()),
+        cost_code_budgets: Array.from(this.costCodeBudgets.values()),
+        expenses: Array.from(this.expenses.values()),
+        workers: Array.from(this.workers.values()),
+        logs: Array.from(this.logs.values()),
+        safety_records: Array.from(this.safetyRecords.values()),
+        equipment: Array.from(this.equipment.values()),
+        materials: Array.from(this.materials.values()),
+        ocr_documents: Array.from(this.ocrDocuments.values()),
+        export_history: this.exportHistory,
+        integration_sync_logs: this.integrationSyncLogs.slice(0, 300),
+        audit_events: this.auditEvents.slice(0, 500),
+      },
+    };
   }
 
   recordSingleExport(
@@ -1174,6 +1269,43 @@ export class SiteLogService {
     return projectId
       ? this.exportHistory.filter((r) => r.project_id === projectId)
       : this.exportHistory;
+  }
+
+  hasCompletedIntegrationSync(idempotencyKey: string): IntegrationSyncLog | null {
+    return (
+      this.integrationSyncLogs.find(
+        (s) => s.idempotency_key === idempotencyKey && s.status === 'synced',
+      ) ?? null
+    );
+  }
+
+  recordIntegrationSync(
+    entry: Omit<IntegrationSyncLog, 'sync_id' | 'synced_at'>,
+    actor?: ActorContext,
+  ): IntegrationSyncLog {
+    const record: IntegrationSyncLog = {
+      ...entry,
+      sync_id: shortId(),
+      synced_at: new Date().toISOString(),
+    };
+    this.integrationSyncLogs.unshift(record);
+    if (this.integrationSyncLogs.length > 300) {
+      this.integrationSyncLogs.length = 300;
+    }
+    this.recordAudit(
+      actor,
+      record.status === 'synced' ? 'integration_sync_ok' : 'integration_sync_failed',
+      'integration',
+      record.sync_id,
+      record.project_id,
+      `${record.system} API sync ${record.status} for log #${record.log_id} (HTTP ${record.http_status ?? 'N/A'}).`,
+    );
+    this.persist();
+    return record;
+  }
+
+  listIntegrationSyncLogs(limit = 100): IntegrationSyncLog[] {
+    return this.integrationSyncLogs.slice(0, limit);
   }
 
   previewExport(logId: string): { bundle: ExportBundle; issues: string[] } | null {

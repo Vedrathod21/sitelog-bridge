@@ -18,11 +18,12 @@ type BundleTab = 'payroll' | 'jobcost' | 'json' | 'summary';
 
 interface ExportPanelProps {
   logId: string;
+  logStatus: string;
   bundle: ExportBundle;
   issues: string[];
   templates: ExportTemplateSpec[];
   onClose: () => void;
-  onMarkExported: (templateId: ExportTemplateId) => Promise<void>;
+  onMarkExported: (templateId: ExportTemplateId, overrideUnapproved?: boolean) => Promise<void>;
   exporting: boolean;
   exported: boolean;
 }
@@ -44,6 +45,7 @@ const TAB_META: Record<
 
 export function ExportPanel({
   logId,
+  logStatus,
   bundle,
   issues,
   templates,
@@ -56,9 +58,42 @@ export function ExportPanel({
   const [templateId, setTemplateId] = useState<ExportTemplateId>('standard_payroll');
   const [templatePreview, setTemplatePreview] = useState<{ filename: string; csv: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirmOverride, setConfirmOverride] = useState(false);
+  const [syncingApi, setSyncingApi] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const needsOverride = !exported && (logStatus !== 'approved' || issues.length > 0);
+  const isExternalConnector = templateId !== 'standard_payroll';
+
+  const handleLiveApiSync = async () => {
+    if (!isExternalConnector) return;
+    setSyncingApi(true);
+    setSyncFeedback(null);
+    try {
+      const res = await api.syncLogToConnector(
+        templateId,
+        logId,
+        needsOverride ? confirmOverride : false,
+      );
+      setSyncFeedback({
+        ok: true,
+        text: res.deduplicated
+          ? `Already synced to ${res.sync_log.system} (idempotency key ${res.sync_log.idempotency_key}).`
+          : `Synced to ${res.sync_log.system} (HTTP ${res.sync_log.http_status}).`,
+      });
+    } catch (err) {
+      setSyncFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Live API sync failed.',
+      });
+    } finally {
+      setSyncingApi(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
+    setSyncFeedback(null);
     api
       .previewExport(logId, templateId)
       .then((res) => {
@@ -177,13 +212,40 @@ export function ExportPanel({
               <Download className="h-3.5 w-3.5" />
               Download
             </a>
+            {activeTab === 'payroll' && isExternalConnector && (
+              <button
+                type="button"
+                onClick={handleLiveApiSync}
+                disabled={syncingApi || (needsOverride && !confirmOverride)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/50 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-600 transition hover:bg-sky-500/20 disabled:opacity-50 dark:text-sky-300"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {syncingApi ? 'Syncing...' : 'Sync Live API'}
+              </button>
+            )}
           </div>
         </div>
+
+        {syncFeedback && (
+          <div
+            className={`border-b px-6 py-2.5 text-xs ${
+              syncFeedback.ok
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200'
+                : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+            }`}
+          >
+            {syncFeedback.text}
+          </div>
+        )}
 
         <div className="min-h-0 flex-1 overflow-auto bg-[var(--cd-bg)] p-5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--cd-text-muted)]">
             <span className="font-mono">{filename}</span>
-            <span>File export template · No live external API connection claimed</span>
+            <span>
+              {isExternalConnector
+                ? 'CSV template always ready · Live API sync requires provider secrets in Governance'
+                : 'Standard 18-column SITELOG payroll contract'}
+            </span>
           </div>
           <pre className="overflow-x-auto rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] p-4 font-mono text-xs leading-relaxed text-[var(--cd-text-secondary)]">
             {content}
@@ -201,16 +263,45 @@ export function ExportPanel({
               Excel (.xlsx)
             </a>
             <a
+              href={`/api/logs/${encodeURIComponent(logId)}/export/docx?template=${encodeURIComponent(templateId)}`}
+              download={`${bundle.prefix}_dossier.docx`}
+              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)]"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Word Dossier (.docx)
+            </a>
+            <a
+              href={`/api/logs/${encodeURIComponent(logId)}/export/pdf?template=${encodeURIComponent(templateId)}`}
+              download={`${bundle.prefix}_dossier.pdf`}
+              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Standalone PDF (.pdf)
+            </a>
+            <a
               href={`/api/logs/${encodeURIComponent(logId)}/export/report`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Printable PDF Report
+              Printable HTML
             </a>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            {needsOverride && (
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-300">
+                <input
+                  type="checkbox"
+                  checked={confirmOverride}
+                  onChange={(e) => setConfirmOverride(e.target.checked)}
+                  className="rounded border-amber-500/50"
+                />
+                <span>
+                  Override {logStatus !== 'approved' ? `"${logStatus}" status` : 'warnings'} (logged to audit)
+                </span>
+              </label>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -220,9 +311,9 @@ export function ExportPanel({
             </button>
             <button
               type="button"
-              onClick={() => onMarkExported(templateId)}
-              disabled={exporting || exported}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#c8a96b] px-4 py-2 text-xs font-semibold text-[#030509] transition hover:bg-[#d9be85] disabled:opacity-60"
+              onClick={() => onMarkExported(templateId, needsOverride ? confirmOverride : false)}
+              disabled={exporting || exported || (needsOverride && !confirmOverride)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#c8a96b] px-4 py-2 text-xs font-semibold text-[#030509] transition hover:bg-[#d9be85] disabled:opacity-50"
             >
               <Check className="h-3.5 w-3.5" />
               {exported ? 'Exported' : exporting ? 'Finalizing...' : 'Mark Log Exported'}

@@ -4,41 +4,74 @@
 @theme {
   --color-cd-black: #030509;
   --color-cd-midnight: #080f1d;
-  --color-cd-surface: #0d1526;
+  --color-cd-surface: #101827;
+  --color-cd-ivory: #f4f3ef;
+  --color-cd-muted: #929cab;
+  --color-cd-silver: #d9e0e8;
+  --color-cd-platinum: #aab7c8;
   --color-cd-gold: #c8a96b;
   --color-cd-gold-soft: #d9be85;
   --color-cd-blue: #315d91;
   --color-cd-violet: #6550a0;
-  --color-cd-silver: #d9e0e8;
-  --color-cd-platinum: #aab7c8;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-cd-border: #252f3d;
+  --font-heading: "Cormorant Garamond", Georgia, serif;
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-nav: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 :root {
-  --cd-bg: #f6f7f9;
-  --cd-sidebar: #ffffff;
+  /* Cloud Dynasty Permanent Design Tokens */
+  --cd-black: #030509;
+  --cd-midnight: #080f1d;
+  --cd-ivory: #f4f3ef;
+  --cd-muted: #929cab;
+  --cd-silver: #d9e0e8;
+  --cd-platinum: #aab7c8;
+  --cd-gold: #c8a96b;
+  --cd-blue: #315d91;
+  --cd-violet: #6550a0;
+
+  /* Fonts */
+  --cd-heading: "Cormorant Garamond", Georgia, serif;
+  --cd-display: "Instrument Serif", Georgia, serif;
+  --cd-body: "Manrope", system-ui, -apple-system, sans-serif;
+  --cd-nav: "Space Grotesk", system-ui, sans-serif;
+  --cd-label: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Layout & Effects */
+  --cd-radius: 14px;
+  --cd-section-space: 120px;
+  --cd-container: 1440px;
+  --cd-transition: 400ms cubic-bezier(0.16, 1, 0.3, 1);
+  --cd-shadow: 0 20px 60px rgba(0, 0, 0, 0.33);
+
+  /* Light Mode Semantic Surfaces (Eternal Ivory Heritage) */
+  --cd-bg: #f4f3ef;
+  --cd-sidebar: #fbfaf7;
   --cd-surface: #ffffff;
-  --cd-surface-subtle: #f1f3f7;
-  --cd-border: #e2e6ee;
-  --cd-text: #0f172a;
-  --cd-text-secondary: #475569;
-  --cd-text-muted: #64748b;
+  --cd-surface-subtle: #ebe9e2;
+  --cd-border: #d8d4ca;
+  --cd-text: #080f1d;
+  --cd-text-secondary: #334155;
+  --cd-text-muted: #5b6677;
   --cd-accent: #8f6b29;
   --cd-accent-bg: rgba(143, 107, 41, 0.1);
 }
 
 .dark {
+  /* Celestial Sovereignty Dark Mode */
   --cd-bg: #030509;
-  --cd-sidebar: #080f1d;
+  --cd-sidebar: #060b16;
   --cd-surface: #080f1d;
-  --cd-surface-subtle: #0d1526;
-  --cd-border: #1e2838;
+  --cd-surface-subtle: #101827;
+  --cd-border: #252f3d;
   --cd-text: #f4f3ef;
-  --cd-text-secondary: #c9d2de;
-  --cd-text-muted: #8b96a7;
+  --cd-text-secondary: #d9e0e8;
+  --cd-text-muted: #929cab;
   --cd-accent: #c8a96b;
-  --cd-accent-bg: rgba(200, 169, 107, 0.14);
+  --cd-accent-bg: rgba(200, 169, 107, 0.13);
 }
 
 @layer base {
@@ -48,7 +81,34 @@
     min-height: 100%;
     background-color: var(--cd-bg);
     color: var(--cd-text);
-    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-family: var(--cd-body);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(ellipse 70% 45% at 78% -10%, rgba(49, 93, 145, 0.16), transparent 65%),
+      radial-gradient(ellipse 55% 40% at 15% 110%, rgba(101, 80, 160, 0.1), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  .font-heading {
+    font-family: var(--cd-heading);
+    text-wrap: balance;
+  }
+
+  .font-display {
+    font-family: var(--cd-display);
+    text-wrap: balance;
+  }
+
+  .font-nav {
+    font-family: var(--cd-nav);
+  }
+
+  .font-label {
+    font-family: var(--cd-label);
   }
 
   .tabular-nums {
@@ -56,6 +116,112 @@
   }
 }
 
+/* Signature Cloud Dynasty Glass Surface */
+.cd-glass {
+  background: color-mix(in srgb, var(--cd-surface) 88%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Thin Platinum Underline Navigation */
+.cd-nav-link {
+  position: relative;
+  font-family: var(--cd-nav);
+  transition: color 200ms cubic-bezier(0.16, 1, 0.3, 1), background-color 200ms ease;
+}
+
+.cd-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 2px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cd-platinum), var(--cd-gold), transparent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  opacity: 0.85;
+}
+
+.cd-nav-link:hover::after,
+.cd-nav-link[data-active="true"]::after {
+  transform: scaleX(1);
+}
+
+/* Metallic Light Sweep Primary Action */
+.cd-btn-sovereign {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #c8a96b 0%, #dfc389 50%, #b89652 100%);
+  color: #030509;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease;
+}
+
+.cd-btn-sovereign::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  transition: transform 550ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cd-btn-sovereign:hover::before {
+  transform: translateX(120%);
+}
+
+.cd-btn-sovereign:active {
+  transform: translateY(1px);
+}
+
+/* Cinematic Page Entry (Compositor-Only) */
+@keyframes cd-fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cd-reveal {
+  animation: cd-fade-rise 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes cd-orbit-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cd-orbit {
+  transform-origin: center;
+  animation: cd-orbit-slow 60s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-reveal,
+  .cd-orbit {
+    animation: none !important;
+  }
+  .cd-btn-sovereign::before,
+  .cd-nav-link::after {
+    transition: none !important;
+  }
+}
+
+/* Refined Scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -64,9 +230,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(170, 183, 200, 0.28);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
+  background: rgba(200, 169, 107, 0.45);
 }

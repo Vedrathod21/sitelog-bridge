@@ -363,6 +363,17 @@
   ],
   "audit_events": [
     {
+      "audit_id": "cca8d965",
+      "timestamp": "2026-12-26T09:19:13.908Z",
+      "actor_name": "Super Admin",
+      "actor_role": "super_admin",
+      "action": "download_backup",
+      "entity_type": "system",
+      "entity_id": "backup",
+      "project_id": null,
+      "summary": "Generated workspace JSON backup snapshot (1 logs, 1 projects)."
+    },
+    {
       "audit_id": "3715d8db",
       "timestamp": "2026-12-26T09:11:52.714Z",
       "actor_name": "System Seed",

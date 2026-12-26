@@ -20,7 +20,15 @@ import {
   validateForPayroll,
 } from '../src/lib/exportEngine.ts';
 import { buildDailyLogExcelBuffer } from '../src/lib/excelExport.ts';
+import { buildDailyLogDocxBuffer, buildDailyLogPdfBuffer } from '../src/lib/dossierExport.ts';
+import {
+  CONNECTOR_SPECS,
+  buildProviderPayload,
+  computeSyncIdempotencyKey,
+  dispatchLiveSync,
+} from '../src/lib/integrations.ts';
 import { SiteLogService } from '../src/lib/service.ts';
+import { suggestCostCodes } from '../src/lib/costCodeSuggest.ts';
 
 async function run() {
   // 1. Decimal-safe hours & integer-cent labor cost
@@ -157,6 +165,102 @@ async function run() {
   const metrics = svc.getDashboardMetrics();
   assert.equal(metrics.total_projects, 2, 'Dashboard metrics must count both active projects');
   assert.equal(metrics.total_labor_cost_cents, null, 'Dashboard labor cost must stay null when no worker rates are configured');
+
+  // 7. Export approval gate (blocks unapproved draft log unless explicitly overridden)
+  const blockedExport = svc.export(formulaLog.log_id, 'standard_payroll', { name: 'Auditor', role: 'payroll_manager' });
+  assert.ok(blockedExport && blockedExport.blocked === true, 'Unapproved draft log export must be blocked');
+  assert.ok(blockedExport.reasons.length > 0, 'Blocked export must state reasons');
+
+  const overrideExport = svc.export(
+    formulaLog.log_id,
+    'standard_payroll',
+    { name: 'Admin', role: 'super_admin' },
+    { overrideUnapproved: true },
+  );
+  assert.ok(overrideExport && overrideExport.blocked === false, 'Explicit override export must proceed');
+  assert.equal(
+    svc.listAuditEvents()[0]?.action,
+    'export_bundle_override',
+    'Override export must record explicit export_bundle_override audit event',
+  );
+
+  // 8. Secret-free workspace backup snapshot
+  const snapshot = svc.getBackupSnapshot({ name: 'Admin', role: 'super_admin' });
+  assert.equal(snapshot.schema_version, 2);
+  assert.equal(snapshot.state.projects.length, 2);
+  assert.ok(!JSON.stringify(snapshot).includes('GEMINI_API_KEY'), 'Backup snapshot must not expose secrets');
+
+  // 9. Deterministic cost-code suggestion engine
+  const formSug = suggestCostCodes('Continued formwork and shoring on Level 3', svc.listCostCodes());
+  assert.equal(formSug[0]?.code, '03-100', 'Should suggest 03-100 for formwork');
+  const elecSug = suggestCostCodes('Electrical rough-in conduit and panel wiring', svc.listCostCodes());
+  assert.equal(elecSug[0]?.code, '26-000', 'Should suggest 26-000 for electrical');
+  const rebarSug = suggestCostCodes('Placed reinforcing rebar steel columns', svc.listCostCodes());
+  assert.equal(rebarSug[0]?.code, '03-200', 'Should suggest 03-200 for reinforcing steel');
+
+  // 10. Duplicate-safe offline sync replay via client_request_id
+  const syncKey = 'cli-test-offline-001';
+  const syncLog1 = svc.createLog({
+    project_id: 'PRJ-SYNC',
+    project_name: 'Offline Sync Site',
+    log_date: '2026-12-28',
+    client_request_id: syncKey,
+  });
+  const syncLog2 = svc.createLog({
+    project_id: 'PRJ-SYNC',
+    project_name: 'Offline Sync Site',
+    log_date: '2026-12-28',
+    client_request_id: syncKey,
+  });
+  assert.equal(syncLog1.log_id, syncLog2.log_id, 'Replaying client_request_id must not create duplicate logs');
+  assert.equal(syncLog1.source, 'offline_sync', 'Synced draft should be tagged offline_sync');
+
+  // 11. Dashboard date-range filter accuracy (demo log is 39.5h after test #6 adjusted entry 0 from 8h -> 7.5h)
+  const filteredMetrics = svc.getDashboardMetrics({ date_from: '2026-12-26', date_to: '2026-12-26' });
+  assert.equal(filteredMetrics.total_logs, 1, 'Date filter 2026-12-26 must match only demo log');
+  assert.equal(filteredMetrics.total_hours, 39.5, 'Date filter 2026-12-26 must report 39.5h after test #6 edit');
+
+  // 12. Standalone binary Word (.docx) dossier generation
+  const docxBuf = await buildDailyLogDocxBuffer({
+    log: demoLog,
+    workers: svc.listWorkers(),
+    policy: svc.getPayrollPolicy(),
+    budgets: [],
+    expenses: [],
+    safetyRecords: [],
+    issues: [],
+  });
+  assert.ok(docxBuf.length > 3000, 'DOCX dossier buffer should be non-empty');
+  assert.equal(docxBuf.subarray(0, 2).toString('ascii'), 'PK', 'DOCX buffer must have ZIP/OOXML magic header');
+
+  // 13. Standalone binary PDF (.pdf) dossier generation
+  const pdfBuf = await buildDailyLogPdfBuffer({
+    log: demoLog,
+    workers: svc.listWorkers(),
+    policy: svc.getPayrollPolicy(),
+    budgets: [],
+    expenses: [],
+    safetyRecords: [],
+    issues: [],
+  });
+  assert.ok(pdfBuf.length > 1500, 'PDF dossier buffer should be non-empty');
+  assert.equal(pdfBuf.subarray(0, 5).toString('ascii'), '%PDF-', 'PDF buffer must start with %PDF- signature');
+
+  // 14. Live connector payload builders, idempotency keys & honest 503 when credentials are unset
+  assert.equal(CONNECTOR_SPECS.length, 5, 'All 5 payroll/ERP connectors must be registered');
+  for (const spec of CONNECTOR_SPECS) {
+    const payload = buildProviderPayload(spec.id, demoLog);
+    assert.ok(payload && typeof payload === 'object', `Connector ${spec.id} must build structured payload`);
+    const k1 = computeSyncIdempotencyKey(spec.id, demoLog);
+    const k2 = computeSyncIdempotencyKey(spec.id, demoLog);
+    assert.equal(k1, k2, `Idempotency key for ${spec.id} must be deterministic`);
+  }
+  await assert.rejects(
+    () => dispatchLiveSync({ connectorId: 'adp_workforce', log: demoLog, token: null }),
+    (err: Error & { status?: number; code?: string }) =>
+      err.status === 503 && err.code === 'CONNECTOR_NOT_CONFIGURED',
+    'Unconfigured connector must fail honestly with HTTP 503 CONNECTOR_NOT_CONFIGURED',
+  );
 
   console.log('ALL SITELOG BRIDGE REGRESSION & ENTERPRISE TESTS PASSED');
 }

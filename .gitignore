@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Vercel local state
+.vercel/
+
+# Runtime temp files
+data/*.tmp
+*.log
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db

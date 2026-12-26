@@ -23,17 +23,12 @@ This document tracks planned production upgrades and integrations beyond the cur
 ## 2. Live External Payroll & ERP API Integrations
 
 **Current state (v2.0.0):**
-- Exports for **ADP**, **Paychex**, **QuickBooks**, **Sage**, and **Procore** are downloadable **CSV import templates** mapped from SITELOG BRIDGE records.
-- No live third-party API sync credentials, OAuth tokens, or webhook receivers are connected.
+- Both **downloadable CSV import templates** and **live server-side OAuth 2.0 / REST API connectors** are implemented for **ADP**, **Paychex**, **QuickBooks**, **Sage**, and **Procore** (with idempotency keys, HTTPS host allowlisting, approval gating, popup OAuth flow, and sync audit history).
+- No third-party credentials are configured in the workspace yet, so live sync calls return HTTP `503` naming the exact secrets required in **Settings > Secrets** (never fabricated sync successes).
 
-**Planned upgrade:**
-- Build authenticated API connectors (with server-side secret storage and per-tenant OAuth where required) for:
-  - **ADP** — direct timesheet batch submission and status polling
-  - **Paychex** — payroll run import sync
-  - **QuickBooks** — time activity & job-cost expense sync
-  - **Sage** — job-costing ledger and cost-code sync
-  - **Procore** — daily log, manpower, and document push/pull
-- Add scheduled retry queues, failed-sync alerting, idempotency reconciliation, and detailed integration logs.
+**Remaining production setup:**
+- Register OAuth apps in each provider portal with the app's `/auth/callback` URL and supply `<PROVIDER>_CLIENT_ID` / `<PROVIDER>_CLIENT_SECRET` (plus `PAYCHEX_COMPANY_ID`, `PROCORE_COMPANY_ID`, or `QUICKBOOKS_ENVIRONMENT` as needed).
+- Optionally add background retry scheduling and webhook receivers for async payroll batch confirmations.
 
 ---
 
@@ -41,17 +36,23 @@ This document tracks planned production upgrades and integrations beyond the cur
 
 **Current state (v2.0.0):**
 - Multimodal photo/PDF OCR and the record-grounded AI Site Assistant use server-side Gemini (`gemini-helium`) and return HTTP `503` whenever `GEMINI_API_KEY` is not set.
+- Browser-native Web Speech API dictation (`VoiceInputButton`) is implemented for Daily Log `work_performed` notes with graceful fallback where unsupported.
+- Standalone binary **Word (`.docx`)** and **PDF (`.pdf`)** executive dossiers are generated server-side alongside `.xlsx`, CSV, JSON, TXT, and printable HTML reports.
 
 **Planned upgrade:**
 - Configure `GEMINI_API_KEY` in production secrets to enable live document extraction and assistant queries.
-- Add batch multi-page PDF queueing, side-by-side image bounding-box review, and voice-to-text field capture.
+- Add batch multi-page PDF queueing and side-by-side image bounding-box review.
 
 ---
 
 ## 4. Field Offline Resilience (Mobile-First)
 
+**Current state (v2.0.0):**
+- `localStorage`-backed offline daily-log draft queueing (`OfflineSyncBar`) is implemented with `client_request_id` idempotent replay protection on `POST /api/logs`.
+- **IndexedDB binary photo/PDF offline upload queueing** (`offlineMediaQueue.ts`) is implemented inside OCR Intake, preserving raw `Blob` files across reloads with auto-flush on reconnect, retry error tracking, and SHA-256 duplicate protection on the server.
+
 **Planned upgrade:**
-- Add IndexedDB offline draft capture and background sync queue with conflict resolution and duplicate-submission protection when crews reconnect from low-signal job sites.
+- Add Service Worker app-shell caching and full multi-device CRDT/conflict resolution when crews reconnect from low-signal job sites.
 
 ---
 

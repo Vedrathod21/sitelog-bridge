@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type { EquipmentItem, MaterialRecord, Project, SafetyRecord } from '../lib/models.ts';
 
@@ -20,6 +21,7 @@ export function OperationsView({
   onNotify,
 }: OperationsViewProps) {
   const [tab, setTab] = useState<'safety' | 'equipment' | 'materials'>('safety');
+  const [search, setSearch] = useState('');
   const defaultProj = projects[0]?.project_id || 'PRJ-2026-014';
 
   // Safety form
@@ -35,6 +37,7 @@ export function OperationsView({
   const [eProj, setEProj] = useState(defaultProj);
   const [eStatus, setEStatus] = useState<EquipmentItem['status']>('active');
   const [eHours, setEHours] = useState('0');
+  const [eDowntime, setEDowntime] = useState('0');
 
   // Materials form
   const [mProj, setMProj] = useState(defaultProj);
@@ -42,6 +45,40 @@ export function OperationsView({
   const [mSupplier, setMSupplier] = useState('');
   const [mUnit, setMUnit] = useState('cy');
   const [mQty, setMQty] = useState('');
+
+  const q = search.trim().toLowerCase();
+
+  const filteredSafety = useMemo(
+    () =>
+      !q
+        ? safetyRecords
+        : safetyRecords.filter((r) =>
+            `${r.title} ${r.project_id} ${r.type} ${r.severity} ${r.assigned_to} ${r.status}`
+              .toLowerCase()
+              .includes(q),
+          ),
+    [safetyRecords, q],
+  );
+
+  const filteredEquipment = useMemo(
+    () =>
+      !q
+        ? equipment
+        : equipment.filter((eq) =>
+            `${eq.equipment_id} ${eq.name} ${eq.project_id} ${eq.status}`.toLowerCase().includes(q),
+          ),
+    [equipment, q],
+  );
+
+  const filteredMaterials = useMemo(
+    () =>
+      !q
+        ? materials
+        : materials.filter((m) =>
+            `${m.item_name} ${m.project_id} ${m.supplier} ${m.status}`.toLowerCase().includes(q),
+          ),
+    [materials, q],
+  );
 
   const addSafety = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,7 +115,7 @@ export function OperationsView({
         project_id: eProj,
         status: eStatus,
         operating_hours: Number(eHours || 0),
-        downtime_hours: 0,
+        downtime_hours: Number(eDowntime || 0),
         last_maintenance_date: '',
         next_inspection_date: '',
         notes: '',
@@ -86,6 +123,7 @@ export function OperationsView({
       setEId('');
       setEName('');
       setEHours('0');
+      setEDowntime('0');
       await onRefresh();
       onNotify('success', 'Equipment saved.');
     } catch (err) {
@@ -120,21 +158,37 @@ export function OperationsView({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-1.5">
-        {(['safety', 'equipment', 'materials'] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setTab(t)}
-            className={`rounded-lg border px-4 py-2 text-xs font-medium capitalize transition ${
-              tab === t
-                ? 'border-[var(--cd-accent)] bg-[var(--cd-accent-bg)] text-[var(--cd-text)]'
-                : 'border-[var(--cd-border)] bg-[var(--cd-surface)] text-[var(--cd-text-muted)] hover:text-[var(--cd-text)]'
-            }`}
-          >
-            {t === 'safety' ? `Safety & Compliance (${safetyRecords.length})` : t === 'equipment' ? `Equipment (${equipment.length})` : `Materials (${materials.length})`}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          {(['safety', 'equipment', 'materials'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`rounded-lg border px-4 py-2 text-xs font-medium capitalize transition ${
+                tab === t
+                  ? 'border-[var(--cd-accent)] bg-[var(--cd-accent-bg)] text-[var(--cd-text)]'
+                  : 'border-[var(--cd-border)] bg-[var(--cd-surface)] text-[var(--cd-text-muted)] hover:text-[var(--cd-text)]'
+              }`}
+            >
+              {t === 'safety'
+                ? `Safety & Compliance (${safetyRecords.length})`
+                : t === 'equipment'
+                  ? `Equipment (${equipment.length})`
+                  : `Materials (${materials.length})`}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--cd-text-muted)]" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Search ${tab}...`}
+            className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--cd-text)] focus:border-[var(--cd-accent)] focus:outline-none"
+          />
+        </div>
       </div>
 
       {tab === 'safety' && (
@@ -173,29 +227,52 @@ export function OperationsView({
             </div>
           </form>
           <div className="divide-y divide-[var(--cd-border)] text-xs">
-            {safetyRecords.length === 0 ? (
-              <div className="px-5 py-10 text-center text-[var(--cd-text-muted)]">No safety observations or incidents logged yet.</div>
+            {filteredSafety.length === 0 ? (
+              <div className="px-5 py-10 text-center text-[var(--cd-text-muted)]">
+                {safetyRecords.length === 0
+                  ? 'No safety observations or incidents logged yet.'
+                  : 'No safety records match your filter.'}
+              </div>
             ) : (
-              safetyRecords.map((r) => (
-                <div key={r.record_id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-                  <div>
-                    <span className="font-medium text-[var(--cd-text)]">{r.title}</span>
-                    <span className="ml-2 font-mono text-[11px] text-[var(--cd-text-muted)]">
-                      {r.project_id} · {r.type.replace('_', ' ')} · {r.severity} · {r.record_date}
-                    </span>
+              filteredSafety.map((r) => (
+                <div key={r.record_id} className="space-y-2 px-5 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <span className="font-medium text-[var(--cd-text)]">{r.title}</span>
+                      <span className="ml-2 font-mono text-[11px] text-[var(--cd-text-muted)]">
+                        {r.project_id} · {r.type.replace('_', ' ')} · {r.severity} · {r.record_date}
+                        {r.assigned_to ? ` · ${r.assigned_to}` : ''}
+                      </span>
+                    </div>
+                    <select
+                      value={r.status}
+                      onChange={async (e) => {
+                        await api.updateSafety(
+                          r.record_id,
+                          e.target.value as SafetyRecord['status'],
+                          r.corrective_action,
+                        );
+                        await onRefresh();
+                      }}
+                      className="rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 text-[11px] text-[var(--cd-text)]"
+                    >
+                      <option value="open">open</option>
+                      <option value="in_review">in review</option>
+                      <option value="resolved">resolved</option>
+                    </select>
                   </div>
-                  <select
-                    value={r.status}
-                    onChange={async (e) => {
-                      await api.updateSafety(r.record_id, e.target.value as SafetyRecord['status']);
+                  <input
+                    defaultValue={r.corrective_action}
+                    placeholder="Corrective action / follow-up notes (saves on blur)"
+                    onBlur={async (e) => {
+                      const nextAction = e.target.value.trim();
+                      if (nextAction === r.corrective_action) return;
+                      await api.updateSafety(r.record_id, r.status, nextAction);
                       await onRefresh();
+                      onNotify('success', 'Corrective action saved.');
                     }}
-                    className="rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 text-[11px] text-[var(--cd-text)]"
-                  >
-                    <option value="open">open</option>
-                    <option value="in_review">in review</option>
-                    <option value="resolved">resolved</option>
-                  </select>
+                    className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-[11px] text-[var(--cd-text-secondary)] focus:border-[var(--cd-accent)] focus:outline-none"
+                  />
                 </div>
               ))
             )}
@@ -226,26 +303,38 @@ export function OperationsView({
               </select>
             </div>
             <div className="sm:col-span-1">
-              <input type="number" min="0" value={eHours} onChange={(e) => setEHours(e.target.value)} placeholder="Hrs" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
+              <input type="number" min="0" value={eHours} onChange={(e) => setEHours(e.target.value)} placeholder="Op h" title="Operating hours" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
             </div>
-            <div className="sm:col-span-2">
-              <button type="submit" className="w-full rounded-lg bg-[#c8a96b] px-3 py-1.5 text-xs font-semibold text-[#030509]">Save Unit</button>
+            <div className="sm:col-span-1">
+              <input type="number" min="0" value={eDowntime} onChange={(e) => setEDowntime(e.target.value)} placeholder="Down h" title="Downtime hours" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
+            </div>
+            <div className="sm:col-span-1">
+              <button type="submit" className="w-full rounded-lg bg-[#c8a96b] px-2 py-1.5 text-xs font-semibold text-[#030509]">Save</button>
             </div>
           </form>
           <div className="divide-y divide-[var(--cd-border)] text-xs">
-            {equipment.length === 0 ? (
-              <div className="px-5 py-10 text-center text-[var(--cd-text-muted)]">No equipment registered yet.</div>
+            {filteredEquipment.length === 0 ? (
+              <div className="px-5 py-10 text-center text-[var(--cd-text-muted)]">
+                {equipment.length === 0 ? 'No equipment registered yet.' : 'No equipment matches your filter.'}
+              </div>
             ) : (
-              equipment.map((eq) => (
-                <div key={eq.equipment_id} className="flex items-center justify-between px-5 py-3">
-                  <div>
-                    <span className="font-mono font-semibold text-[var(--cd-accent)]">{eq.equipment_id}</span>
-                    <span className="ml-2 font-medium text-[var(--cd-text)]">{eq.name}</span>
-                    <span className="ml-2 text-[var(--cd-text-muted)]">{eq.project_id} · {eq.status}</span>
+              filteredEquipment.map((eq) => {
+                const totalHrs = eq.operating_hours + eq.downtime_hours;
+                const utilPct = totalHrs > 0 ? Math.round((eq.operating_hours / totalHrs) * 100) : null;
+                return (
+                  <div key={eq.equipment_id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+                    <div>
+                      <span className="font-mono font-semibold text-[var(--cd-accent)]">{eq.equipment_id}</span>
+                      <span className="ml-2 font-medium text-[var(--cd-text)]">{eq.name}</span>
+                      <span className="ml-2 text-[var(--cd-text-muted)]">{eq.project_id} · {eq.status}</span>
+                    </div>
+                    <span className="font-mono tabular-nums text-[var(--cd-text-secondary)]">
+                      {eq.operating_hours}h op · {eq.downtime_hours}h down
+                      {utilPct !== null ? ` · ${utilPct}% util` : ''}
+                    </span>
                   </div>
-                  <span className="font-mono tabular-nums text-[var(--cd-text-secondary)]">{eq.operating_hours}h op</span>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -276,32 +365,58 @@ export function OperationsView({
             </div>
           </form>
           <div className="divide-y divide-[var(--cd-border)] text-xs">
-            {materials.length === 0 ? (
-              <div className="px-5 py-10 text-center text-[var(--cd-text-muted)]">No material deliveries recorded yet.</div>
+            {filteredMaterials.length === 0 ? (
+              <div className="px-5 py-10 text-center text-[var(--cd-text-muted)]">
+                {materials.length === 0 ? 'No material deliveries recorded yet.' : 'No materials match your filter.'}
+              </div>
             ) : (
-              materials.map((m) => (
-                <div key={m.material_id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-                  <div>
-                    <span className="font-medium text-[var(--cd-text)]">{m.item_name}</span>
-                    <span className="ml-2 text-[var(--cd-text-muted)]">
-                      {m.project_id} · {m.supplier || 'Unknown supplier'} · {m.quantity_received} {m.unit} recv
-                    </span>
+              filteredMaterials.map((m) => {
+                const remaining = Math.round((m.quantity_received - m.quantity_used) * 100) / 100;
+                return (
+                  <div key={m.material_id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                    <div>
+                      <span className="font-medium text-[var(--cd-text)]">{m.item_name}</span>
+                      <span className="ml-2 text-[var(--cd-text-muted)]">
+                        {m.project_id} · {m.supplier || 'Unknown supplier'} · {m.quantity_received} {m.unit} recv ·{' '}
+                        <span className={remaining < 0 ? 'text-red-400' : 'text-[var(--cd-text-secondary)]'}>
+                          {remaining} {m.unit} left
+                        </span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="flex items-center gap-1 text-[11px] text-[var(--cd-text-muted)]">
+                        Used
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          defaultValue={m.quantity_used}
+                          onBlur={async (e) => {
+                            const val = Number(e.target.value);
+                            if (!Number.isFinite(val) || val < 0 || val === m.quantity_used) return;
+                            await api.updateMaterial(m.material_id, { quantity_used: val });
+                            await onRefresh();
+                          }}
+                          className="w-16 rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--cd-text)]"
+                        />
+                      </label>
+                      <select
+                        value={m.status}
+                        onChange={async (e) => {
+                          await api.updateMaterial(m.material_id, { status: e.target.value as MaterialRecord['status'] });
+                          await onRefresh();
+                        }}
+                        className="rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 text-[11px] text-[var(--cd-text)]"
+                      >
+                        <option value="received">received</option>
+                        <option value="in_stock">in stock</option>
+                        <option value="low_stock">low stock</option>
+                        <option value="depleted">depleted</option>
+                      </select>
+                    </div>
                   </div>
-                  <select
-                    value={m.status}
-                    onChange={async (e) => {
-                      await api.updateMaterial(m.material_id, { status: e.target.value as MaterialRecord['status'] });
-                      await onRefresh();
-                    }}
-                    className="rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 text-[11px] text-[var(--cd-text)]"
-                  >
-                    <option value="received">received</option>
-                    <option value="in_stock">in stock</option>
-                    <option value="low_stock">low stock</option>
-                    <option value="depleted">depleted</option>
-                  </select>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
