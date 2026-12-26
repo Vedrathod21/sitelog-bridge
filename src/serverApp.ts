@@ -14,9 +14,6 @@ import {
 } from './lib/models.ts';
 import type { ExportTemplateId, PayType, RolePermission, UserRole } from './lib/models.ts';
 import { buildPrintableReportHtml } from './lib/exportEngine.ts';
-import { buildDailyLogExcelBuffer } from './lib/excelExport.ts';
-import { buildDailyLogDocxBuffer, buildDailyLogPdfBuffer } from './lib/dossierExport.ts';
-import { extractDocumentWithGemini, runSiteAssistant } from './lib/aiService.ts';
 import { suggestCostCodes } from './lib/costCodeSuggest.ts';
 import {
   SESSION_COOKIE_NAME,
@@ -525,6 +522,7 @@ app.post('/api/ocr/extract', requirePermission('logs:write'), async (req, res) =
       }
     }
 
+    const { extractDocumentWithGemini } = await import('./lib/aiService.ts');
     const extracted = await extractDocumentWithGemini({
       base64Data,
       mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
@@ -803,6 +801,7 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('logs:read'), async (
       return;
     }
     if (kind === 'xlsx') {
+      const { buildDailyLogExcelBuffer } = await import('./lib/excelExport.ts');
       const buf = await buildDailyLogExcelBuffer({
         log,
         workers: service.listWorkers(),
@@ -822,6 +821,7 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('logs:read'), async (
       return;
     }
     if (kind === 'docx') {
+      const { buildDailyLogDocxBuffer } = await import('./lib/dossierExport.ts');
       const buf = await buildDailyLogDocxBuffer({
         log,
         workers: service.listWorkers(),
@@ -842,6 +842,7 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('logs:read'), async (
       return;
     }
     if (kind === 'pdf') {
+      const { buildDailyLogPdfBuffer } = await import('./lib/dossierExport.ts');
       const buf = await buildDailyLogPdfBuffer({
         log,
         workers: service.listWorkers(),
@@ -1247,6 +1248,7 @@ app.post('/api/ai/assistant', requirePermission('ai:use'), async (req, res) => {
       return;
     }
     const contextJson = service.buildGroundedAssistantContext(parsed.data.project_id || undefined);
+    const { runSiteAssistant } = await import('./lib/aiService.ts');
     const result = await runSiteAssistant({
       question: parsed.data.question,
       mode: parsed.data.mode,
