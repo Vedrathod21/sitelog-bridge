@@ -44,6 +44,15 @@ export function DashboardView({
     );
   }
 
+  const costCodeDist = Array.isArray(metrics.cost_code_distribution)
+    ? metrics.cost_code_distribution
+    : [];
+  const dailyTrend = Array.isArray(metrics.daily_hours_trend) ? metrics.daily_hours_trend : [];
+  const projectBreakdown = Array.isArray(metrics.project_breakdown)
+    ? metrics.project_breakdown
+    : [];
+  const anomalies = Array.isArray(metrics.anomalies) ? metrics.anomalies : [];
+
   const gridStroke = isDark ? '#1e2838' : '#e2e6ee';
   const axisTick = isDark ? '#8b96a7' : '#64748b';
   const tooltipBg = isDark ? '#0d1526' : '#ffffff';
@@ -210,7 +219,7 @@ export function DashboardView({
               </p>
             </div>
           </div>
-          {metrics.cost_code_distribution.length === 0 ? (
+          {costCodeDist.length === 0 ? (
             <div className="flex h-60 items-center justify-center text-xs text-[var(--cd-text-muted)]">
               No time entries recorded yet.
             </div>
@@ -218,7 +227,7 @@ export function DashboardView({
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={metrics.cost_code_distribution}
+                  data={costCodeDist}
                   margin={{ top: 8, right: 12, left: -12, bottom: 8 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
@@ -247,7 +256,7 @@ export function DashboardView({
                     }}
                   />
                   <Bar dataKey="hours" radius={[4, 4, 0, 0]} maxBarSize={48}>
-                    {metrics.cost_code_distribution.map((entry, idx) => (
+                    {costCodeDist.map((entry, idx) => (
                       <Cell key={entry.code} fill={CHART_PALETTE[idx % CHART_PALETTE.length]} />
                     ))}
                   </Bar>
@@ -268,7 +277,7 @@ export function DashboardView({
               </p>
             </div>
           </div>
-          {metrics.daily_hours_trend.length === 0 ? (
+          {dailyTrend.length === 0 ? (
             <div className="flex h-60 items-center justify-center text-xs text-[var(--cd-text-muted)]">
               Add daily logs to plot workforce trends.
             </div>
@@ -276,7 +285,7 @@ export function DashboardView({
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={metrics.daily_hours_trend}
+                  data={dailyTrend}
                   margin={{ top: 8, right: 12, left: -12, bottom: 8 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
@@ -336,7 +345,7 @@ export function DashboardView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--cd-border)]">
-                {metrics.project_breakdown.map((p) => (
+                {projectBreakdown.map((p) => (
                   <tr key={p.project_id} className="hover:bg-[var(--cd-surface-subtle)]">
                     <td className="px-5 py-3">
                       <div className="font-medium text-[var(--cd-text)]">{p.project_name}</div>
@@ -371,17 +380,17 @@ export function DashboardView({
               Automated Anomaly Checks
             </h2>
             <span className="font-mono text-xs tabular-nums text-[var(--cd-text-muted)]">
-              {metrics.anomalies.length} found
+              {anomalies.length} found
             </span>
           </div>
           <div className="divide-y divide-[var(--cd-border)]">
-            {metrics.anomalies.length === 0 ? (
+            {anomalies.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 px-5 py-10 text-center text-xs text-[var(--cd-text-muted)]">
                 <CheckCircle2 className="h-5 w-5 text-emerald-500" />
                 <p>No anomalies, missing cost codes, or duplicate entries detected.</p>
               </div>
             ) : (
-              metrics.anomalies.slice(0, 8).map((a) => (
+              anomalies.slice(0, 8).map((a) => (
                 <button
                   key={a.id}
                   type="button"

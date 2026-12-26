@@ -74,8 +74,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.headers || {}),
     },
   });
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
   const rawText = await res.text();
-  let data: { error?: string } = {};
+  let data: { error?: string } | null = null;
   if (rawText) {
     try {
       data = JSON.parse(rawText) as { error?: string };
@@ -85,15 +86,21 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 160);
-      if (snippet && !res.ok) {
-        data = { error: `${snippet} (${res.status})` };
+      if (!res.ok) {
+        throw new Error(snippet ? `${snippet} (${res.status})` : `Request failed (${res.status})`);
       }
+      if (contentType.includes('text/html') || /^\s*<!doctype\s+html/i.test(rawText)) {
+        throw new Error(
+          `Backend API route ${url} returned HTML instead of JSON. Confirm api/index.js is deployed on Vercel.`,
+        );
+      }
+      throw new Error(`Invalid JSON response received from ${url}.`);
     }
   }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new Error(data?.error || `Request failed (${res.status})`);
   }
-  return data as T;
+  return (data ?? {}) as T;
 }
 
 export const api = {

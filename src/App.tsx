@@ -246,35 +246,50 @@ export default function App() {
           api.listExportHistory(),
         ]);
 
-        setAiConfigured(metaRes.ai_configured);
-        setRoles(metaRes.roles);
-        setTemplates(metaRes.export_templates);
-        setPolicy(metaRes.payroll_policy);
-        setMetrics(dashRes.metrics);
-        setProjects(projRes.projects);
-        setMilestones(projRes.milestones);
-        setLogs(logsRes.logs);
-        setCostCodes(ccRes.cost_codes);
-        setBudgets(costsRes.budgets);
-        setExpenses(costsRes.expenses);
-        setWorkers(wkRes.workers);
-        setSafetyRecords(safetyRes.records);
-        setEquipment(opsRes.equipment);
-        setMaterials(opsRes.materials);
-        setAuditEvents(auditRes.events);
-        setExportHistory(expRes.history);
+        const safeRoles = Array.isArray(metaRes?.roles) ? metaRes.roles : [];
+        const safeTemplates = Array.isArray(metaRes?.export_templates) ? metaRes.export_templates : [];
+        const safeProjects = Array.isArray(projRes?.projects) ? projRes.projects : [];
+        const safeMilestones = Array.isArray(projRes?.milestones) ? projRes.milestones : [];
+        const safeLogs = Array.isArray(logsRes?.logs) ? logsRes.logs : [];
+        const safeCostCodes = Array.isArray(ccRes?.cost_codes) ? ccRes.cost_codes : [];
+        const safeBudgets = Array.isArray(costsRes?.budgets) ? costsRes.budgets : [];
+        const safeExpenses = Array.isArray(costsRes?.expenses) ? costsRes.expenses : [];
+        const safeWorkers = Array.isArray(wkRes?.workers) ? wkRes.workers : [];
+        const safeSafety = Array.isArray(safetyRes?.records) ? safetyRes.records : [];
+        const safeEquipment = Array.isArray(opsRes?.equipment) ? opsRes.equipment : [];
+        const safeMaterials = Array.isArray(opsRes?.materials) ? opsRes.materials : [];
+        const safeAudit = Array.isArray(auditRes?.events) ? auditRes.events : [];
+        const safeHistory = Array.isArray(expRes?.history) ? expRes.history : [];
+
+        setAiConfigured(Boolean(metaRes?.ai_configured));
+        setRoles(safeRoles);
+        setTemplates(safeTemplates);
+        if (metaRes?.payroll_policy) setPolicy(metaRes.payroll_policy);
+        setMetrics(dashRes?.metrics ?? null);
+        setProjects(safeProjects);
+        setMilestones(safeMilestones);
+        setLogs(safeLogs);
+        setCostCodes(safeCostCodes);
+        setBudgets(safeBudgets);
+        setExpenses(safeExpenses);
+        setWorkers(safeWorkers);
+        setSafetyRecords(safeSafety);
+        setEquipment(safeEquipment);
+        setMaterials(safeMaterials);
+        setAuditEvents(safeAudit);
+        setExportHistory(safeHistory);
 
         const targetId =
-          preferredLogId && logsRes.logs.some((l) => l.log_id === preferredLogId)
+          preferredLogId && safeLogs.some((l) => l.log_id === preferredLogId)
             ? preferredLogId
-            : logsRes.logs[0]?.log_id ?? null;
+            : safeLogs[0]?.log_id ?? null;
 
         setSelectedLogId(targetId);
         if (targetId) {
           const detail = await api.getLog(targetId);
-          setSelectedLog(detail.log);
-          setIssues(detail.issues);
-          if (detail.log.superintendent) setApproverName(detail.log.superintendent);
+          setSelectedLog(detail?.log ?? null);
+          setIssues(Array.isArray(detail?.issues) ? detail.issues : []);
+          if (detail?.log?.superintendent) setApproverName(detail.log.superintendent);
         } else {
           setSelectedLog(null);
           setIssues([]);
