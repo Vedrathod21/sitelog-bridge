@@ -73,7 +73,10 @@ const lazyChunkPlugin = {
     build.onResolve({ filter: /^\.\.?\/.*$/ }, (args) => {
       if (!args.resolveDir) return null;
       const candidate = path.resolve(args.resolveDir, args.path);
-      const target = chunkMap.get(candidate) ?? chunkMap.get(`${candidate}.ts`);
+      const target =
+        chunkMap.get(candidate) ??
+        chunkMap.get(`${candidate}.ts`) ??
+        chunkMap.get(candidate.replace(/\.js$/, '.ts'));
       if (target) {
         return { path: target, external: true };
       }
@@ -137,7 +140,21 @@ function copyPkg(pkgName, fromDir = rootDir) {
   copied.add(pkgName);
   const dst = path.join(funcOut, 'node_modules', pkgName);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.cpSync(src, dst, { recursive: true, dereference: true });
+  fs.cpSync(src, dst, {
+    recursive: true,
+    dereference: true,
+    filter: (itemPath) => {
+      const rel = path.relative(src, itemPath);
+      if (!rel) return true;
+      const base = path.basename(itemPath);
+      const lower = rel.toLowerCase().replaceAll(path.sep, '/');
+      if (lower.endsWith('.map') || lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts')) return false;
+      if (lower.includes('.browser.') || lower.includes('/dist/browser/') || lower.includes('.standalone.')) return false;
+      if (lower.startsWith('test/') || lower.startsWith('tests/') || lower.startsWith('docs/')) return false;
+      if (base === 'README.md' || base === 'CHANGELOG.md' || base === 'CONTRIBUTING.md') return false;
+      return true;
+    },
+  });
   const pkgJsonPath = path.join(src, 'package.json');
   if (fs.existsSync(pkgJsonPath)) {
     const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
@@ -194,5 +211,13 @@ fs.writeFileSync(
     2,
   ),
 );
+
+// Sanity-check generated function output and lazy chunks exist before reporting success
+for (const reqFile of ['index.js', 'package.json', '.vc-config.json', ...heavyChunks.map((c) => path.relative(funcOut, c.out))]) {
+  const full = path.join(funcOut, reqFile);
+  if (!fs.existsSync(full)) {
+    throw new Error(`Missing required Vercel function artifact: ${reqFile}`);
+  }
+}
 
 console.log(`Built .vercel/output (handler + static + ${copied.size} pdfkit packages)`);

@@ -18,17 +18,43 @@ export default function handler(req: IncomingMessage, res: ServerResponse): Prom
     const done = () => {
       if (settled) return;
       settled = true;
+      res.off('finish', done);
+      res.off('close', done);
+      res.off('error', onResError);
       resolve();
+    };
+    const onResError = (err: Error) => {
+      console.error('[VERCEL RESPONSE ERROR]', err);
+      done();
     };
 
     res.once('finish', done);
     res.once('close', done);
+    res.once('error', onResError);
 
     try {
-      app(req as Parameters<typeof app>[0], res as Parameters<typeof app>[1]);
+      (app as unknown as (
+        req: IncomingMessage,
+        res: ServerResponse,
+        next: (err?: unknown) => void,
+      ) => void)(req, res, (err?: unknown) => {
+        if (err) {
+          console.error('[VERCEL EXPRESS NEXT]', err);
+        }
+        if (!res.headersSent && !res.writableEnded) {
+          res.statusCode = err ? 500 : 404;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              error: err instanceof Error ? err.message : err ? 'Internal server error' : 'Not found',
+            }),
+          );
+        }
+        done();
+      });
     } catch (err) {
       console.error('[VERCEL HANDLER]', err);
-      if (!res.headersSent) {
+      if (!res.headersSent && !res.writableEnded) {
         res.statusCode = 500;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.end(
