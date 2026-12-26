@@ -41,15 +41,55 @@ if (!fs.existsSync(distDir)) {
 }
 fs.cpSync(distDir, staticOut, { recursive: true });
 
-// Bundle all server code & deps into a single CJS handler EXCEPT pdfkit
-// (which resolves its AFM fonts and data.trie relative to its package folder).
+// Build core Express bundle with heavy export/AI modules split into lazy on-demand chunks
+const chunksOut = path.join(funcOut, 'chunks');
+fs.mkdirSync(chunksOut, { recursive: true });
+
+const heavyChunks = [
+  {
+    src: path.resolve(rootDir, 'src', 'lib', 'excelExport.ts'),
+    rel: './chunks/excelExport.cjs',
+    out: path.join(chunksOut, 'excelExport.cjs'),
+    external: [],
+  },
+  {
+    src: path.resolve(rootDir, 'src', 'lib', 'dossierExport.ts'),
+    rel: './chunks/dossierExport.cjs',
+    out: path.join(chunksOut, 'dossierExport.cjs'),
+    external: ['pdfkit'],
+  },
+  {
+    src: path.resolve(rootDir, 'src', 'lib', 'aiService.ts'),
+    rel: './chunks/aiService.cjs',
+    out: path.join(chunksOut, 'aiService.cjs'),
+    external: [],
+  },
+];
+
+const chunkMap = new Map(heavyChunks.map((c) => [c.src, c.rel]));
+const lazyChunkPlugin = {
+  name: 'lazy-heavy-chunks',
+  setup(build) {
+    build.onResolve({ filter: /^\.\.?\/.*$/ }, (args) => {
+      if (!args.resolveDir) return null;
+      const candidate = path.resolve(args.resolveDir, args.path);
+      const target = chunkMap.get(candidate) ?? chunkMap.get(`${candidate}.ts`);
+      if (target) {
+        return { path: target, external: true };
+      }
+      return null;
+    });
+  },
+};
+
+// Bundle core server & routes into a lean CJS handler (~450 KB instead of ~7 MB)
 await esbuild.build({
   entryPoints: [serverEntry],
   bundle: true,
   platform: 'node',
   target: 'node22',
   format: 'cjs',
-  external: ['pdfkit'],
+  plugins: [lazyChunkPlugin],
   sourcemap: false,
   outfile: path.join(funcOut, 'index.js'),
   logLevel: 'warning',
@@ -60,6 +100,21 @@ await esbuild.build({
     js: '\nif (module.exports && typeof module.exports === "object" && typeof module.exports.default === "function") { module.exports = module.exports.default; }\n',
   },
 });
+
+// Build each heavy export/AI module as an independent CJS chunk loaded only on demand
+for (const chunk of heavyChunks) {
+  await esbuild.build({
+    entryPoints: [chunk.src],
+    bundle: true,
+    platform: 'node',
+    target: 'node22',
+    format: 'cjs',
+    external: chunk.external,
+    sourcemap: false,
+    outfile: chunk.out,
+    logLevel: 'warning',
+  });
+}
 
 // Copy pdfkit + its tiny runtime dependency closure (uses native CJS entry ./js/pdfkit.js)
 const copied = new Set();
