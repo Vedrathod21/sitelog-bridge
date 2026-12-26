@@ -118,10 +118,22 @@ for (const chunk of heavyChunks) {
 
 // Copy pdfkit + its tiny runtime dependency closure (uses native CJS entry ./js/pdfkit.js)
 const copied = new Set();
-function copyPkg(pkgName) {
+function resolvePkgDir(pkgName, fromDir) {
+  try {
+    const pkgJson = require.resolve(`${pkgName}/package.json`, { paths: [fromDir, rootDir] });
+    return path.dirname(pkgJson);
+  } catch {
+    const fallback = path.join(fromDir, 'node_modules', pkgName);
+    if (fs.existsSync(fallback)) return fallback;
+    const rootFallback = path.join(rootDir, 'node_modules', pkgName);
+    return fs.existsSync(rootFallback) ? rootFallback : null;
+  }
+}
+
+function copyPkg(pkgName, fromDir = rootDir) {
   if (copied.has(pkgName)) return;
-  const src = path.join(rootDir, 'node_modules', pkgName);
-  if (!fs.existsSync(src)) return;
+  const src = resolvePkgDir(pkgName, fromDir);
+  if (!src) return;
   copied.add(pkgName);
   const dst = path.join(funcOut, 'node_modules', pkgName);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -129,8 +141,8 @@ function copyPkg(pkgName) {
   const pkgJsonPath = path.join(src, 'package.json');
   if (fs.existsSync(pkgJsonPath)) {
     const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
-    for (const dep of Object.keys(pkg.dependencies || {})) copyPkg(dep);
-    for (const dep of Object.keys(pkg.optionalDependencies || {})) copyPkg(dep);
+    for (const dep of Object.keys(pkg.dependencies || {})) copyPkg(dep, src);
+    for (const dep of Object.keys(pkg.optionalDependencies || {})) copyPkg(dep, src);
   }
 }
 copyPkg('pdfkit');
