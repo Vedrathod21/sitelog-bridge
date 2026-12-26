@@ -22,7 +22,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { api, setClientActor } from './lib/api.ts';
+import { api, getRememberedLog, setClientActor } from './lib/api.ts';
 import { CloudDynastyEmblem } from './components/CloudDynastyEmblem.tsx';
 import { BrandArchitectureView } from './components/BrandArchitectureView.tsx';
 import type { DailyLogWithIssues, RoleMeta } from './lib/api.ts';
@@ -279,13 +279,35 @@ export default function App() {
         setAuditEvents(safeAudit);
         setExportHistory(safeHistory);
 
+        let mergedLogs = safeLogs;
+        if (preferredLogId && !mergedLogs.some((l) => l.log_id === preferredLogId)) {
+          const cached = getRememberedLog(preferredLogId);
+          if (cached) {
+            try {
+              const hydrated = await api.hydrateLog(cached);
+              mergedLogs = [
+                { ...hydrated.log, validation_issues: hydrated.issues },
+                ...mergedLogs,
+              ];
+              setLogs(mergedLogs);
+            } catch {
+              // ignore hydration fallback error
+            }
+          }
+        }
+
         const targetId =
-          preferredLogId && safeLogs.some((l) => l.log_id === preferredLogId)
+          preferredLogId && mergedLogs.some((l) => l.log_id === preferredLogId)
             ? preferredLogId
-            : safeLogs[0]?.log_id ?? null;
+            : mergedLogs[0]?.log_id ?? null;
 
         setSelectedLogId(targetId);
-        if (targetId) {
+        const matched = targetId ? mergedLogs.find((l) => l.log_id === targetId) ?? null : null;
+        if (matched) {
+          setSelectedLog(matched);
+          setIssues(Array.isArray(matched.validation_issues) ? matched.validation_issues : []);
+          if (matched.superintendent) setApproverName(matched.superintendent);
+        } else if (targetId) {
           const detail = await api.getLog(targetId);
           setSelectedLog(detail?.log ?? null);
           setIssues(Array.isArray(detail?.issues) ? detail.issues : []);
@@ -354,13 +376,21 @@ export default function App() {
 
   const handleSelectLog = async (logId: string) => {
     setSelectedLogId(logId);
+    const localMatch = logs.find((l) => l.log_id === logId);
+    if (localMatch) {
+      setSelectedLog(localMatch);
+      setIssues(Array.isArray(localMatch.validation_issues) ? localMatch.validation_issues : []);
+      if (localMatch.superintendent) setApproverName(localMatch.superintendent);
+    }
     try {
       const detail = await api.getLog(logId);
       setSelectedLog(detail.log);
-      setIssues(detail.issues);
+      setIssues(Array.isArray(detail.issues) ? detail.issues : []);
       if (detail.log.superintendent) setApproverName(detail.log.superintendent);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Failed to load log.');
+      if (!localMatch) {
+        notify('error', err instanceof Error ? err.message : 'Failed to load log.');
+      }
     }
   };
 

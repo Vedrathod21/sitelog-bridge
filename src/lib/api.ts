@@ -63,6 +63,59 @@ export function getClientActor() {
   return { role: activeRole, name: activeActorName };
 }
 
+const KNOWN_LOGS_KEY = 'sitelog_known_logs_v1';
+const knownLogs = new Map<string, DailyLog>();
+
+function loadKnownLogsFromStorage() {
+  if (knownLogs.size > 0 || typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(KNOWN_LOGS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as DailyLog[];
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (item && typeof item.log_id === 'string') {
+          knownLogs.set(item.log_id, item);
+        }
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function rememberLogs(items: Array<DailyLog | null | undefined>) {
+  loadKnownLogsFromStorage();
+  let changed = false;
+  for (const item of items) {
+    if (item && typeof item.log_id === 'string') {
+      knownLogs.set(item.log_id, item);
+      changed = true;
+    }
+  }
+  if (changed && typeof window !== 'undefined') {
+    try {
+      const compact = Array.from(knownLogs.values()).slice(-25);
+      window.localStorage.setItem(KNOWN_LOGS_KEY, JSON.stringify(compact));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+}
+
+export function getRememberedLog(logId: string): DailyLog | null {
+  loadKnownLogsFromStorage();
+  return knownLogs.get(logId) ?? null;
+}
+
+class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     credentials: 'include',
@@ -87,7 +140,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
         .trim()
         .slice(0, 160);
       if (!res.ok) {
-        throw new Error(snippet ? `${snippet} (${res.status})` : `Request failed (${res.status})`);
+        throw new ApiError(snippet ? `${snippet} (${res.status})` : `Request failed (${res.status})`, res.status);
       }
       if (contentType.includes('text/html') || /^\s*<!doctype\s+html/i.test(rawText)) {
         throw new Error(
@@ -98,9 +151,34 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     }
   }
   if (!res.ok) {
-    throw new Error(data?.error || `Request failed (${res.status})`);
+    throw new ApiError(data?.error || `Request failed (${res.status})`, res.status);
   }
   return (data ?? {}) as T;
+}
+
+async function tryHydrate(logId: string): Promise<boolean> {
+  const cached = getRememberedLog(logId);
+  if (!cached) return false;
+  try {
+    await request<{ log: DailyLog }>('/api/logs/hydrate', {
+      method: 'POST',
+      body: JSON.stringify({ log: cached }),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function requestLogScoped<T>(logId: string, url: string, init?: RequestInit): Promise<T> {
+  try {
+    return await request<T>(url, init);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404 && (await tryHydrate(logId))) {
+      return await request<T>(url, init);
+    }
+    throw err;
+  }
 }
 
 export const api = {
@@ -159,13 +237,30 @@ export const api = {
       { method: 'DELETE' },
     ),
 
-  listLogs: (projectId?: string) =>
-    request<{ logs: DailyLogWithIssues[] }>(
+  listLogs: async (projectId?: string) => {
+    const res = await request<{ logs: DailyLogWithIssues[] }>(
       `/api/logs${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
-    ),
-  getLog: (logId: string) =>
-    request<{ log: DailyLog; issues: string[] }>(`/api/logs/${encodeURIComponent(logId)}`),
-  createLog: (payload: {
+    );
+    if (Array.isArray(res?.logs)) rememberLogs(res.logs);
+    return res;
+  },
+  getLog: async (logId: string) => {
+    const res = await requestLogScoped<{ log: DailyLog; issues: string[] }>(
+      logId,
+      `/api/logs/${encodeURIComponent(logId)}`,
+    );
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
+  hydrateLog: async (log: DailyLog) => {
+    const res = await request<{ log: DailyLog; issues: string[] }>('/api/logs/hydrate', {
+      method: 'POST',
+      body: JSON.stringify({ log }),
+    });
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
+  createLog: async (payload: {
     project_id: string;
     project_name: string;
     log_date?: string;
@@ -179,12 +274,15 @@ export const api = {
     materials_received?: string;
     visitors?: string;
     client_request_id?: string;
-  }) =>
-    request<{ log: DailyLog; deduplicated?: boolean; issues: string[] }>('/api/logs', {
+  }) => {
+    const res = await request<{ log: DailyLog; deduplicated?: boolean; issues: string[] }>('/api/logs', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-  updateLog: (
+    });
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
+  updateLog: async (
     logId: string,
     payload: Partial<
       Pick<
@@ -203,25 +301,35 @@ export const api = {
         | 'visitors'
       >
     >,
-  ) =>
-    request<{ log: DailyLog; issues: string[] }>(`/api/logs/${encodeURIComponent(logId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  ingestPaper: (payload: {
+  ) => {
+    const res = await requestLogScoped<{ log: DailyLog; issues: string[] }>(
+      logId,
+      `/api/logs/${encodeURIComponent(logId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
+  ingestPaper: async (payload: {
     raw_text: string;
     project_id: string;
     project_name: string;
     log_date?: string;
     allow_duplicate?: boolean;
-  }) =>
-    request<{ log: DailyLog; issues: string[] }>('/api/logs/ingest', {
+  }) => {
+    const res = await request<{ log: DailyLog; issues: string[] }>('/api/logs/ingest', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
 
   listOcrDocuments: () => request<{ documents: OcrDocumentRecord[] }>('/api/ocr/documents'),
-  extractOcrDocument: (payload: {
+  extractOcrDocument: async (payload: {
     base64_data: string;
     mime_type: string;
     filename: string;
@@ -229,13 +337,16 @@ export const api = {
     project_name: string;
     log_date?: string;
     allow_duplicate?: boolean;
-  }) =>
-    request<{ log: DailyLog; document: OcrDocumentRecord; issues: string[] }>('/api/ocr/extract', {
+  }) => {
+    const res = await request<{ log: DailyLog; document: OcrDocumentRecord; issues: string[] }>('/api/ocr/extract', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
 
-  addEntry: (
+  addEntry: async (
     logId: string,
     payload: {
       employee_id: string;
@@ -246,12 +357,16 @@ export const api = {
       pay_type?: PayType;
       notes?: string;
     },
-  ) =>
-    request<{ entry: TimeEntry; log: DailyLog; issues: string[] }>(
+  ) => {
+    const res = await requestLogScoped<{ entry: TimeEntry; log: DailyLog; issues: string[] }>(
+      logId,
       `/api/logs/${encodeURIComponent(logId)}/entries`,
       { method: 'POST', body: JSON.stringify(payload) },
-    ),
-  updateEntry: (
+    );
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
+  updateEntry: async (
     logId: string,
     entryId: string,
     payload: Partial<{
@@ -264,43 +379,101 @@ export const api = {
       notes: string;
       review_flagged: boolean;
     }>,
-  ) =>
-    request<{ entry: TimeEntry; log: DailyLog; issues: string[] }>(
+  ) => {
+    const res = await requestLogScoped<{ entry: TimeEntry; log: DailyLog; issues: string[] }>(
+      logId,
       `/api/logs/${encodeURIComponent(logId)}/entries/${encodeURIComponent(entryId)}`,
       { method: 'PATCH', body: JSON.stringify(payload) },
-    ),
-  deleteEntry: (logId: string, entryId: string) =>
-    request<{ ok: boolean; log: DailyLog; issues: string[] }>(
+    );
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
+  deleteEntry: async (logId: string, entryId: string) => {
+    const res = await requestLogScoped<{ ok: boolean; log: DailyLog; issues: string[] }>(
+      logId,
       `/api/logs/${encodeURIComponent(logId)}/entries/${encodeURIComponent(entryId)}`,
       { method: 'DELETE' },
-    ),
+    );
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
 
   validateLog: (logId: string) =>
-    request<{ valid: boolean; issues: string[] }>(
+    requestLogScoped<{ valid: boolean; issues: string[] }>(
+      logId,
       `/api/logs/${encodeURIComponent(logId)}/validate`,
       { method: 'POST' },
     ),
-  approveLog: (logId: string, approved_by: string) =>
-    request<{ log: DailyLog; issues: string[] }>(
+  approveLog: async (logId: string, approved_by: string) => {
+    const res = await requestLogScoped<{ log: DailyLog; issues: string[] }>(
+      logId,
       `/api/logs/${encodeURIComponent(logId)}/approve`,
       { method: 'POST', body: JSON.stringify({ approved_by }) },
-    ),
+    );
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
   previewExport: (logId: string, templateId: ExportTemplateId = 'standard_payroll') =>
-    request<{
+    requestLogScoped<{
       bundle: ExportBundle;
       issues: string[];
       template_id: ExportTemplateId;
       template_csv: { filename: string; csv: string };
-    }>(`/api/logs/${encodeURIComponent(logId)}/export/preview?template=${encodeURIComponent(templateId)}`),
-  exportLog: (
+    }>(
+      logId,
+      `/api/logs/${encodeURIComponent(logId)}/export/preview?template=${encodeURIComponent(templateId)}`,
+    ),
+  exportLog: async (
     logId: string,
     template_id: ExportTemplateId = 'standard_payroll',
     override_unapproved = false,
-  ) =>
-    request<{ log: DailyLog; bundle: ExportBundle; issues: string[]; record: ExportHistoryRecord }>(
-      `/api/logs/${encodeURIComponent(logId)}/export`,
-      { method: 'POST', body: JSON.stringify({ template_id, override_unapproved }) },
-    ),
+  ) => {
+    const res = await requestLogScoped<{
+      log: DailyLog;
+      bundle: ExportBundle;
+      issues: string[];
+      record: ExportHistoryRecord;
+    }>(logId, `/api/logs/${encodeURIComponent(logId)}/export`, {
+      method: 'POST',
+      body: JSON.stringify({ template_id, override_unapproved }),
+    });
+    if (res?.log) rememberLogs([res.log]);
+    return res;
+  },
+  downloadLogExport: async (
+    logId: string,
+    kind: 'payroll' | 'jobcost' | 'json' | 'summary' | 'xlsx' | 'docx' | 'pdf' | 'report',
+    templateId: ExportTemplateId,
+    fallbackFilename: string,
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const url = `/api/logs/${encodeURIComponent(logId)}/export/${encodeURIComponent(kind)}?template=${encodeURIComponent(templateId)}`;
+    const doFetch = () =>
+      fetch(url, {
+        credentials: 'include',
+        headers: {
+          'x-sitelog-role': activeRole,
+          'x-sitelog-actor': activeActorName,
+        },
+      });
+    let res = await doFetch();
+    if (res.status === 404 && (await tryHydrate(logId))) {
+      res = await doFetch();
+    }
+    if (!res.ok) {
+      let errMsg = `Export failed (${res.status})`;
+      try {
+        const json = (await res.json()) as { error?: string };
+        if (json?.error) errMsg = json.error;
+      } catch {
+        // ignore non-JSON error
+      }
+      throw new Error(errMsg);
+    }
+    const disp = res.headers.get('content-disposition') || '';
+    const match = disp.match(/filename="([^"]+)"/i);
+    const filename = match?.[1] || fallbackFilename;
+    return { blob: await res.blob(), filename };
+  },
   listExportHistory: () =>
     request<{ history: ExportHistoryRecord[]; templates: ExportTemplateSpec[] }>('/api/exports/history'),
 
@@ -427,12 +600,12 @@ export const api = {
     logId: string,
     overrideUnapproved = false,
   ) =>
-    request<{
+    requestLogScoped<{
       ok: boolean;
       deduplicated?: boolean;
       sync_log: IntegrationSyncLog;
       error?: string;
-    }>(`/api/integrations/${encodeURIComponent(connectorId)}/sync/${encodeURIComponent(logId)}`, {
+    }>(logId, `/api/integrations/${encodeURIComponent(connectorId)}/sync/${encodeURIComponent(logId)}`, {
       method: 'POST',
       body: JSON.stringify({ override_unapproved: overrideUnapproved }),
     }),

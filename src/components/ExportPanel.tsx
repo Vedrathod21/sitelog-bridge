@@ -60,10 +60,48 @@ export function ExportPanel({
   const [copied, setCopied] = useState(false);
   const [confirmOverride, setConfirmOverride] = useState(false);
   const [syncingApi, setSyncingApi] = useState(false);
+  const [downloadingKind, setDownloadingKind] = useState<string | null>(null);
   const [syncFeedback, setSyncFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const needsOverride = !exported && (logStatus !== 'approved' || issues.length > 0);
   const isExternalConnector = templateId !== 'standard_payroll';
+
+  const handleDownloadExport = async (
+    kind: 'payroll' | 'jobcost' | 'json' | 'summary' | 'xlsx' | 'docx' | 'pdf' | 'report',
+    fallbackFilename: string,
+    openInTab = false,
+  ) => {
+    setDownloadingKind(kind);
+    setSyncFeedback(null);
+    try {
+      const { blob, filename: resolvedName } = await api.downloadLogExport(
+        logId,
+        kind,
+        templateId,
+        fallbackFilename,
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      if (openInTab) {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      } else {
+        link.download = resolvedName;
+      }
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+    } catch (err) {
+      setSyncFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Download failed.',
+      });
+    } finally {
+      setDownloadingKind(null);
+    }
+  };
 
   const handleLiveApiSync = async () => {
     if (!isExternalConnector) return;
@@ -204,14 +242,15 @@ export function ExportPanel({
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? 'Copied' : 'Copy'}
             </button>
-            <a
-              href={`/api/logs/${encodeURIComponent(logId)}/export/${activeTab}?template=${encodeURIComponent(templateId)}`}
-              download={filename}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cd-accent)] bg-[var(--cd-accent-bg)] px-3 py-1.5 text-xs font-medium text-[var(--cd-text)]"
+            <button
+              type="button"
+              onClick={() => handleDownloadExport(activeTab, filename)}
+              disabled={downloadingKind !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cd-accent)] bg-[var(--cd-accent-bg)] px-3 py-1.5 text-xs font-medium text-[var(--cd-text)] disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              Download
-            </a>
+              {downloadingKind === activeTab ? 'Preparing...' : 'Download'}
+            </button>
             {activeTab === 'payroll' && isExternalConnector && (
               <button
                 type="button"
@@ -254,39 +293,42 @@ export function ExportPanel({
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--cd-border)] bg-[var(--cd-surface-subtle)] px-6 py-3.5">
           <div className="flex flex-wrap items-center gap-3 text-xs">
-            <a
-              href={`/api/logs/${encodeURIComponent(logId)}/export/xlsx?template=${encodeURIComponent(templateId)}`}
-              download={`${bundle.prefix}.xlsx`}
-              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)]"
+            <button
+              type="button"
+              onClick={() => handleDownloadExport('xlsx', `${bundle.prefix}.xlsx`)}
+              disabled={downloadingKind !== null}
+              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)] disabled:opacity-50"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              Excel (.xlsx)
-            </a>
-            <a
-              href={`/api/logs/${encodeURIComponent(logId)}/export/docx?template=${encodeURIComponent(templateId)}`}
-              download={`${bundle.prefix}_dossier.docx`}
-              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)]"
+              {downloadingKind === 'xlsx' ? 'Generating .xlsx...' : 'Excel (.xlsx)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadExport('docx', `${bundle.prefix}_dossier.docx`)}
+              disabled={downloadingKind !== null}
+              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)] disabled:opacity-50"
             >
               <FileText className="h-3.5 w-3.5" />
-              Word Dossier (.docx)
-            </a>
-            <a
-              href={`/api/logs/${encodeURIComponent(logId)}/export/pdf?template=${encodeURIComponent(templateId)}`}
-              download={`${bundle.prefix}_dossier.pdf`}
-              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)]"
+              {downloadingKind === 'docx' ? 'Generating .docx...' : 'Word Dossier (.docx)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadExport('pdf', `${bundle.prefix}_dossier.pdf`)}
+              disabled={downloadingKind !== null}
+              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)] disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              Standalone PDF (.pdf)
-            </a>
-            <a
-              href={`/api/logs/${encodeURIComponent(logId)}/export/report`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)]"
+              {downloadingKind === 'pdf' ? 'Generating .pdf...' : 'Standalone PDF (.pdf)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadExport('report', `${bundle.prefix}_report.html`, true)}
+              disabled={downloadingKind !== null}
+              className="inline-flex items-center gap-1 font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-accent)] disabled:opacity-50"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Printable HTML
-            </a>
+              {downloadingKind === 'report' ? 'Opening...' : 'Printable HTML'}
+            </button>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {needsOverride && (

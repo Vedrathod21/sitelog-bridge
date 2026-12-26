@@ -187,6 +187,11 @@ export class SiteLogService {
       '2026-12-26',
       { name: 'System Seed', role: 'super_admin' },
       false,
+      {
+        fixedLogId: 'LOG-DEMO-014',
+        fixedDocId: 'DOC-DEMO-014',
+        fixedEntryPrefix: 'ENT-DEMO-014',
+      },
     );
     this.approve(demo.log_id, 'James Rivera', { name: 'James Rivera', role: 'superintendent' }, false);
     this.recordAudit(
@@ -672,6 +677,43 @@ export class SiteLogService {
     return log;
   }
 
+  hydrateLog(
+    incoming: Omit<Partial<DailyLog>, 'entries'> & {
+      log_id: string;
+      entries?: Array<Partial<TimeEntry>>;
+    },
+    actor?: ActorContext,
+  ): DailyLog {
+    const existing = this.logs.get(incoming.log_id);
+    if (existing) {
+      return existing;
+    }
+    const projectId = incoming.project_id || 'PRJ-2026-014';
+    const projectName = incoming.project_name || 'Workspace Project';
+    this.ensureProject(projectId, projectName, incoming.superintendent || '');
+    const normalizedEntries: TimeEntry[] = (Array.isArray(incoming.entries) ? incoming.entries : []).map(
+      (entry) => createTimeEntry({ ...entry, project_id: projectId, project_name: projectName }),
+    );
+    const hydrated = createDailyLog({
+      ...incoming,
+      log_id: incoming.log_id,
+      project_id: projectId,
+      project_name: projectName,
+      entries: normalizedEntries,
+    });
+    this.logs.set(hydrated.log_id, hydrated);
+    this.recordAudit(
+      actor,
+      'hydrate_log',
+      'daily_log',
+      hydrated.log_id,
+      hydrated.project_id,
+      `Synced log #${hydrated.log_id} (${hydrated.entries.length} entries) to active serverless instance.`,
+    );
+    this.persist();
+    return hydrated;
+  }
+
   // ---------- OCR Documents (Immutable Evidence + SHA-256 Duplicate Detection) ----------
   findDuplicateOcrDocument(rawOrBase64: string): OcrDocumentRecord | null {
     const hash = crypto.createHash('sha256').update(rawOrBase64).digest('hex');
@@ -687,23 +729,27 @@ export class SiteLogService {
     );
   }
 
-  registerOcrDocument(params: {
-    rawPayloadForHash: string;
-    filename: string;
-    mime_type: string;
-    size_bytes: number;
-    provider: OcrDocumentRecord['provider'];
-    raw_text: string;
-    overall_confidence: number | null;
-    flagged_fields: string[];
-    linked_log_id: string | null;
-  }): OcrDocumentRecord {
+  registerOcrDocument(
+    params: {
+      rawPayloadForHash: string;
+      filename: string;
+      mime_type: string;
+      size_bytes: number;
+      provider: OcrDocumentRecord['provider'];
+      raw_text: string;
+      overall_confidence: number | null;
+      flagged_fields: string[];
+      linked_log_id: string | null;
+      fixedDocId?: string;
+    },
+    shouldPersist = true,
+  ): OcrDocumentRecord {
     const sha256_hash = crypto
       .createHash('sha256')
       .update(params.rawPayloadForHash)
       .digest('hex');
     const doc: OcrDocumentRecord = {
-      doc_id: shortId(),
+      doc_id: params.fixedDocId || shortId(),
       sha256_hash,
       filename: params.filename,
       mime_type: params.mime_type,
@@ -717,7 +763,7 @@ export class SiteLogService {
       created_at: new Date().toISOString(),
     };
     this.ocrDocuments.set(doc.doc_id, doc);
-    this.persist();
+    if (shouldPersist) this.persist();
     return doc;
   }
 
@@ -728,14 +774,21 @@ export class SiteLogService {
     logDate?: string | null,
     actor?: ActorContext,
     shouldPersist = true,
+    fixedIds?: { fixedLogId?: string; fixedDocId?: string; fixedEntryPrefix?: string },
   ): DailyLog {
     const workers = this.listWorkers();
     const codes = this.listCostCodes();
     this.ensureProject(projectId, projectName);
     const ocrData = simulateOcrFromPaperText(rawText, workers);
     const log = mapOcrToDailyLog(ocrData, projectId, projectName, logDate, workers, codes);
+    if (fixedIds?.fixedLogId) {
+      log.log_id = fixedIds.fixedLogId;
+    }
 
-    for (const e of log.entries) {
+    log.entries.forEach((e, idx) => {
+      if (fixedIds?.fixedEntryPrefix) {
+        e.entry_id = `${fixedIds.fixedEntryPrefix}-${idx + 1}`;
+      }
       if (e.employee_id === 'UNK') {
         const found = workers.find(
           (w) => w.name.toLowerCase() === e.employee_name.toLowerCase(),
@@ -749,7 +802,7 @@ export class SiteLogService {
         e.cost_code_desc = this.costCodes.get(e.cost_code)!.description;
       }
       e.status = 'submitted';
-    }
+    });
     log.total_crew_hours = computeCrewHours(log.entries);
 
     const flagged: string[] = [];
@@ -757,17 +810,21 @@ export class SiteLogService {
     if (!log.superintendent) flagged.push('superintendent');
     if (log.entries.some((e) => !e.cost_code)) flagged.push('missing_cost_code');
 
-    const doc = this.registerOcrDocument({
-      rawPayloadForHash: rawText,
-      filename: 'pasted_paper_log.txt',
-      mime_type: 'text/plain',
-      size_bytes: Buffer.byteLength(rawText, 'utf-8'),
-      provider: 'heuristic-text',
-      raw_text: rawText,
-      overall_confidence: null,
-      flagged_fields: flagged,
-      linked_log_id: log.log_id,
-    });
+    const doc = this.registerOcrDocument(
+      {
+        rawPayloadForHash: rawText,
+        filename: 'pasted_paper_log.txt',
+        mime_type: 'text/plain',
+        size_bytes: Buffer.byteLength(rawText, 'utf-8'),
+        provider: 'heuristic-text',
+        raw_text: rawText,
+        overall_confidence: null,
+        flagged_fields: flagged,
+        linked_log_id: log.log_id,
+        fixedDocId: fixedIds?.fixedDocId,
+      },
+      shouldPersist,
+    );
     log.ocr_doc_id = doc.doc_id;
     this.logs.set(log.log_id, log);
     this.recordAudit(

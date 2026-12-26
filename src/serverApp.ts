@@ -96,6 +96,19 @@ function requirePermission(permission: RolePermission): express.RequestHandler {
   };
 }
 
+function requireAnyPermission(...permissions: RolePermission[]): express.RequestHandler {
+  return (req, res, next) => {
+    const actor = getActor(req);
+    if (!permissions.some((permission) => hasPermission(actor.role, permission))) {
+      res.status(403).json({
+        error: `Role "${ROLE_LABELS[actor.role]}" lacks permission to sync or modify logs.`,
+      });
+      return;
+    }
+    next();
+  };
+}
+
 function handleApiError(res: express.Response, err: unknown, fallback = 'Internal server error') {
   const e = err as Error & { status?: number; code?: string };
   const status = typeof e?.status === 'number' && e.status >= 400 && e.status < 600 ? e.status : 500;
@@ -478,6 +491,63 @@ app.post('/api/logs/ingest', requirePermission('logs:write'), (req, res) => {
 
   const log = service.ingestPaperText(raw_text, project_id, project_name, log_date, getActor(req));
   res.status(201).json({ log, issues: service.validate(log.log_id) });
+});
+
+app.post('/api/logs/hydrate', requireAnyPermission('logs:write', 'exports:run'), (req, res) => {
+  const entrySchema = z.object({
+    entry_id: z.string().min(1).max(60),
+    employee_id: z.string().max(40),
+    employee_name: z.string().max(120),
+    project_id: z.string().max(40).optional(),
+    project_name: z.string().max(120).optional(),
+    cost_code: z.string().max(40).optional().default(''),
+    cost_code_desc: z.string().max(160).optional().default(''),
+    work_date: z.string().max(20).optional(),
+    hours_regular: z.number().min(0).max(24),
+    hours_ot: z.number().min(0).max(24),
+    hours_dt: z.number().min(0).max(24),
+    pay_type: z.enum(['regular', 'overtime', 'doubletime', 'prevailing', 'travel']).optional(),
+    notes: z.string().max(500).optional(),
+    classification: z.string().max(80).optional(),
+    status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
+    source: z.string().max(40).optional(),
+    created_at: z.string().max(40).optional(),
+    approved_by: z.string().max(80).nullable().optional(),
+    approved_at: z.string().max(40).nullable().optional(),
+    confidence: z.number().nullable().optional(),
+    review_flagged: z.boolean().optional(),
+  });
+  const schema = z.object({
+    log: z.object({
+      log_id: z.string().min(1).max(60),
+      project_id: z.string().min(1).max(40),
+      project_name: z.string().min(1).max(120),
+      log_date: z.string().max(20).optional(),
+      weather: z.string().max(120).optional(),
+      temperature: z.string().max(40).nullable().optional(),
+      site_conditions: z.string().max(500).optional(),
+      work_performed: z.string().max(4000).optional(),
+      delays: z.string().max(2000).optional(),
+      safety_notes: z.string().max(2000).optional(),
+      visitors: z.string().max(1000).optional(),
+      equipment: z.string().max(2000).optional(),
+      materials_received: z.string().max(2000).optional(),
+      superintendent: z.string().max(80).optional(),
+      status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
+      source: z.string().max(40).optional(),
+      created_at: z.string().max(40).optional(),
+      ocr_raw_text: z.string().max(20000).nullable().optional(),
+      ocr_doc_id: z.string().max(60).nullable().optional(),
+      entries: z.array(entrySchema).max(500).default([]),
+    }),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid log snapshot' });
+    return;
+  }
+  const log = service.hydrateLog(parsed.data.log, getActor(req));
+  res.json({ log, issues: service.validate(log.log_id) });
 });
 
 // Real Multimodal Document OCR (Photo / PDF via Gemini)
