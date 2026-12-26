@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import {
   DEFAULT_PAYROLL_POLICY,
   DEFAULT_WORKERS,
@@ -29,6 +30,15 @@ import {
 } from '../src/lib/integrations.ts';
 import { SiteLogService } from '../src/lib/service.ts';
 import { suggestCostCodes } from '../src/lib/costCodeSuggest.ts';
+import { app } from '../src/serverApp.ts';
+import {
+  api,
+  clearRememberedLogs,
+  getRememberedLog,
+  parseContentDispositionFilename,
+  rememberLogs,
+  setClientActor,
+} from '../src/lib/api.ts';
 
 async function run() {
   // 1. Decimal-safe hours & integer-cent labor cost
@@ -261,6 +271,348 @@ async function run() {
       err.status === 503 && err.code === 'CONNECTOR_NOT_CONFIGURED',
     'Unconfigured connector must fail honestly with HTTP 503 CONNECTOR_NOT_CONFIGURED',
   );
+
+  // 15. SiteLogService.hydrateLog validation & non-destructive merge
+  assert.throws(
+    () => svc.hydrateLog({ log_id: '', project_id: 'PRJ-1', project_name: 'Bad' }),
+    /Invalid log_id/,
+    'hydrateLog must reject empty log_id before mutating state',
+  );
+  assert.throws(
+    () => svc.hydrateLog({ log_id: 'BAD-1', project_id: '../evil', project_name: 'Bad' }),
+    /Invalid project_id/,
+    'hydrateLog must reject invalid project_id references',
+  );
+  assert.throws(
+    () =>
+      svc.hydrateLog({
+        log_id: 'BAD-2',
+        project_id: 'PRJ-2026-014',
+        project_name: 'Downtown Commercial Tower',
+        log_date: 'not-a-date',
+      }),
+    /Invalid log_date/,
+    'hydrateLog must reject malformed log_date',
+  );
+  assert.throws(
+    () =>
+      svc.hydrateLog({
+        log_id: demoLog.log_id,
+        project_id: 'PRJ-DIFFERENT',
+        project_name: 'Other Site',
+      }),
+    /does not match existing log project/,
+    'hydrateLog must reject conflicting project_id for existing log',
+  );
+
+  const countBeforeHydrate = demoLog.entries.length;
+  const mergedLog = svc.hydrateLog(
+    {
+      ...demoLog,
+      entries: [
+        ...demoLog.entries,
+        {
+          entry_id: 'ENT-HYDRATE-MERGE-1',
+          employee_id: 'E001',
+          cost_code: '01-100',
+          hours_regular: 2,
+          hours_ot: 0,
+          hours_dt: 0,
+        },
+      ],
+    },
+    { name: 'Sync User', role: 'payroll_manager' },
+  );
+  assert.equal(
+    mergedLog.entries.length,
+    countBeforeHydrate + 1,
+    'hydrateLog must merge missing entries without losing existing entries',
+  );
+  assert.equal(svc.listAuditEvents()[0]?.action, 'hydrate_log_merge');
+
+  // 16. Live Express HTTP routes: RBAC enforcement + all 8 export download kinds + hydration
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('Unexpected server address');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    // Viewer must receive 403 for writes, hydration, preview, exports, and backups
+    for (const [method, endpoint] of [
+      ['POST', '/api/logs'],
+      ['POST', '/api/logs/hydrate'],
+      ['GET', '/api/logs/LOG-DEMO-014/export/preview'],
+      ['GET', '/api/logs/LOG-DEMO-014/export/payroll'],
+      ['GET', '/api/logs/LOG-DEMO-014/export/xlsx'],
+      ['GET', '/api/logs/LOG-DEMO-014/export/docx'],
+      ['GET', '/api/logs/LOG-DEMO-014/export/pdf'],
+      ['GET', '/api/logs/LOG-DEMO-014/export/report'],
+      ['POST', '/api/logs/LOG-DEMO-014/export'],
+      ['GET', '/api/system/backup'],
+    ] as const) {
+      const r = await fetch(`${baseUrl}${endpoint}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-sitelog-role': 'viewer',
+          'x-sitelog-actor': 'Read Only Viewer',
+        },
+        body: method === 'POST' ? '{}' : undefined,
+      });
+      assert.equal(r.status, 403, `Viewer must receive HTTP 403 for ${method} ${endpoint}`);
+      const body = (await r.json()) as { error?: string };
+      assert.ok(body.error && body.error.length > 0, '403 response must include JSON error message');
+    }
+
+    // Payroll Manager retains export preview + all 8 export download routes
+    const previewRes = await fetch(`${baseUrl}/api/logs/LOG-DEMO-014/export/preview`, {
+      headers: { 'x-sitelog-role': 'payroll_manager', 'x-sitelog-actor': 'Payroll Lead' },
+    });
+    assert.equal(previewRes.status, 200, 'Payroll manager must retain access to export preview');
+
+    const expectedExports: Array<{
+      kind: string;
+      mime: string;
+      dispositionPrefix: string;
+      magic?: string;
+    }> = [
+      { kind: 'payroll', mime: 'text/csv', dispositionPrefix: 'attachment;' },
+      { kind: 'jobcost', mime: 'text/csv', dispositionPrefix: 'attachment;' },
+      { kind: 'json', mime: 'application/json', dispositionPrefix: 'attachment;' },
+      { kind: 'summary', mime: 'text/plain', dispositionPrefix: 'attachment;' },
+      {
+        kind: 'xlsx',
+        mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dispositionPrefix: 'attachment;',
+        magic: 'PK',
+      },
+      {
+        kind: 'docx',
+        mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        dispositionPrefix: 'attachment;',
+        magic: 'PK',
+      },
+      { kind: 'pdf', mime: 'application/pdf', dispositionPrefix: 'attachment;', magic: '%PDF-' },
+      { kind: 'report', mime: 'text/html', dispositionPrefix: 'inline;' },
+    ];
+
+    for (const exp of expectedExports) {
+      const r = await fetch(`${baseUrl}/api/logs/LOG-DEMO-014/export/${exp.kind}`, {
+        headers: { 'x-sitelog-role': 'payroll_manager', 'x-sitelog-actor': 'Payroll Lead' },
+      });
+      assert.equal(r.status, 200, `Export kind "${exp.kind}" must return 200`);
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      assert.ok(ct.includes(exp.mime), `Export "${exp.kind}" expected ${exp.mime}, got ${ct}`);
+      const cd = r.headers.get('content-disposition') || '';
+      assert.ok(
+        cd.startsWith(exp.dispositionPrefix),
+        `Export "${exp.kind}" Content-Disposition must start with ${exp.dispositionPrefix}, got ${cd}`,
+      );
+      if (exp.magic) {
+        const buf = Buffer.from(await r.arrayBuffer());
+        assert.equal(
+          buf.subarray(0, exp.magic.length).toString('ascii'),
+          exp.magic,
+          `Export "${exp.kind}" payload must start with ${exp.magic}`,
+        );
+      }
+    }
+
+    const unknownRes = await fetch(`${baseUrl}/api/logs/LOG-DEMO-014/export/unknown_fmt`, {
+      headers: { 'x-sitelog-role': 'super_admin' },
+    });
+    assert.equal(unknownRes.status, 400, 'Unknown export kind must return 400 JSON');
+
+    // Foreman can hydrate/write logs but receives 403 on exports
+    const foremanExportRes = await fetch(`${baseUrl}/api/logs/LOG-DEMO-014/export/payroll`, {
+      headers: { 'x-sitelog-role': 'foreman', 'x-sitelog-actor': 'Site Foreman' },
+    });
+    assert.equal(foremanExportRes.status, 403, 'Foreman without exports:run must receive 403 on export download');
+
+    // End-to-end live HTTP 404 -> /api/logs/hydrate -> single retry -> 200 download
+    const origLiveWindow = (globalThis as { window?: unknown }).window;
+    const origLiveFetch = globalThis.fetch;
+    try {
+      const liveStorageMap = new Map<string, string>();
+      (globalThis as { window?: unknown }).window = {
+        localStorage: {
+          getItem: (k: string) => liveStorageMap.get(k) ?? null,
+          setItem: (k: string, v: string) => liveStorageMap.set(k, v),
+          removeItem: (k: string) => liveStorageMap.delete(k),
+        },
+      };
+      clearRememberedLogs();
+      const missingLog = {
+        ...demoLog,
+        log_id: 'LOG-REMOTE-404-TEST',
+        project_id: 'PRJ-2026-014',
+        project_name: 'Downtown Commercial Tower',
+        entries: demoLog.entries.slice(0, 2),
+      };
+      rememberLogs([missingLog]);
+      const liveCalls: string[] = [];
+      globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+        const rawUrl = String(input);
+        liveCalls.push(rawUrl);
+        const fullUrl = rawUrl.startsWith('/') ? `${baseUrl}${rawUrl}` : rawUrl;
+        return origLiveFetch(fullUrl, init);
+      }) as typeof fetch;
+
+      setClientActor('super_admin', 'Workspace Admin');
+      const liveDl = await api.downloadLogExport(
+        'LOG-REMOTE-404-TEST',
+        'payroll',
+        'adp_workforce',
+        'fallback.csv',
+      );
+      assert.equal(liveDl.filename, 'sitelog_PRJ-2026-014_2026-12-26_adp_template.csv');
+      assert.deepEqual(liveCalls, [
+        '/api/logs/LOG-REMOTE-404-TEST/export/payroll?template=adp_workforce',
+        '/api/logs/hydrate',
+        '/api/logs/LOG-REMOTE-404-TEST/export/payroll?template=adp_workforce',
+      ]);
+    } finally {
+      globalThis.fetch = origLiveFetch;
+      if (origLiveWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = origLiveWindow;
+      }
+      setClientActor('super_admin', 'Workspace Admin');
+      clearRememberedLogs();
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  // 17. Client localStorage cache resilience, SSR safety, Content-Disposition parsing & 404 single retry
+  assert.equal(
+    parseContentDispositionFilename(
+      `attachment; filename="fallback.xlsx"; filename*=UTF-8''sitelog_PRJ_2026.xlsx`,
+      'default.xlsx',
+    ),
+    'sitelog_PRJ_2026.xlsx',
+  );
+  assert.equal(
+    parseContentDispositionFilename('attachment; filename="../../etc/passwd"', 'safe.csv'),
+    'passwd',
+  );
+
+  // SSR mode (no window): must not throw
+  clearRememberedLogs();
+  rememberLogs([demoLog]);
+  assert.equal(getRememberedLog(demoLog.log_id)?.log_id, demoLog.log_id, 'SSR memory cache works without window');
+
+  // Simulated browser localStorage with corrupted + stale + valid entries
+  const storeMap = new Map<string, string>();
+  const mockStorage = {
+    get length() {
+      return storeMap.size;
+    },
+    clear: () => storeMap.clear(),
+    key: (idx: number) => Array.from(storeMap.keys())[idx] ?? null,
+    getItem: (k: string) => storeMap.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      storeMap.set(k, v);
+    },
+    removeItem: (k: string) => {
+      storeMap.delete(k);
+    },
+  };
+  const origWindow = (globalThis as { window?: unknown }).window;
+  const origFetch = globalThis.fetch;
+  try {
+    (globalThis as { window?: unknown }).window = { localStorage: mockStorage };
+    clearRememberedLogs();
+
+    // Corrupted JSON in localStorage must not crash and must be removed
+    mockStorage.setItem('sitelog_known_logs_v1', '{broken-json');
+    assert.equal(getRememberedLog('LOG-DEMO-014'), null);
+    assert.equal(mockStorage.getItem('sitelog_known_logs_v1'), null);
+
+    // Invalid/stale entries must be dropped while keeping valid entry compact
+    const staleEntry = {
+      log: { ...demoLog, log_id: 'LOG-STALE-OLD' },
+      cached_at: Date.now() - 40 * 24 * 60 * 60 * 1000,
+    };
+    const corruptEntry = { log: { log_id: '', entries: null }, cached_at: Date.now() };
+    const oversizedLog = {
+      ...demoLog,
+      ocr_raw_text: 'X'.repeat(5000),
+      paper_image_path: 'data:image/png;base64,AAA',
+    };
+    mockStorage.setItem(
+      'sitelog_known_logs_v1',
+      JSON.stringify([staleEntry, corruptEntry, { log: oversizedLog, cached_at: Date.now() }]),
+    );
+    const recovered = getRememberedLog(demoLog.log_id);
+    assert.ok(recovered, 'Valid cached log must survive cleanup');
+    assert.equal(getRememberedLog('LOG-STALE-OLD'), null, 'Stale cache entry (>30d) must be pruned');
+    assert.ok((recovered.ocr_raw_text?.length ?? 0) <= 2000, 'Cached OCR text must be compacted');
+    assert.equal(recovered.paper_image_path, null, 'Data URI must be stripped from compact cache');
+
+    // Mock fetch: first download 404 -> hydrate once -> retry download once -> 200 with filename
+    const calls: string[] = [];
+    let attempt = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/export/xlsx') && attempt === 0) {
+        attempt += 1;
+        return new Response(JSON.stringify({ error: 'Daily log not found' }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/api/logs/hydrate') {
+        return new Response(JSON.stringify({ log: recovered, issues: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('PK\u0003\u0004excel-bytes', {
+        status: 200,
+        headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition': 'attachment; filename="sitelog_server_name.xlsx"',
+        },
+      });
+    }) as typeof fetch;
+
+    setClientActor('payroll_manager', 'Payroll Lead');
+    const dl = await api.downloadLogExport(demoLog.log_id, 'xlsx', 'standard_payroll', 'fallback.xlsx');
+    assert.equal(dl.filename, 'sitelog_server_name.xlsx', 'Must preserve server Content-Disposition filename');
+    assert.deepEqual(calls, [
+      `/api/logs/${demoLog.log_id}/export/xlsx?template=standard_payroll`,
+      '/api/logs/hydrate',
+      `/api/logs/${demoLog.log_id}/export/xlsx?template=standard_payroll`,
+    ]);
+
+    // Server 403 error must fail loudly without triggering hydration retry
+    calls.length = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ error: 'Role "Read-Only Viewer" does not have permission "exports:run".' }), {
+        status: 403,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    await assert.rejects(
+      () => api.downloadLogExport(demoLog.log_id, 'pdf', 'standard_payroll', 'fallback.pdf'),
+      /exports:run/,
+    );
+    assert.equal(calls.length, 1, 'Non-404 error must not trigger hydration retry');
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
+    setClientActor('super_admin', 'Workspace Admin');
+    clearRememberedLogs();
+  }
 
   console.log('ALL SITELOG BRIDGE REGRESSION & ENTERPRISE TESTS PASSED');
 }

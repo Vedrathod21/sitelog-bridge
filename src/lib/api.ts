@@ -64,56 +64,330 @@ export function getClientActor() {
 }
 
 const KNOWN_LOGS_KEY = 'sitelog_known_logs_v1';
-const knownLogs = new Map<string, DailyLog>();
+const MAX_REMEMBERED_LOGS = 25;
+const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_CACHED_OCR_TEXT = 2000;
 
-function loadKnownLogsFromStorage() {
-  if (knownLogs.size > 0 || typeof window === 'undefined') return;
+interface CachedLogEnvelope {
+  log: DailyLog;
+  cached_at: number;
+}
+
+const knownLogs = new Map<string, CachedLogEnvelope>();
+const inflightHydrations = new Map<string, Promise<boolean>>();
+
+function getSafeStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(KNOWN_LOGS_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as DailyLog[];
-    if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        if (item && typeof item.log_id === 'string') {
-          knownLogs.set(item.log_id, item);
-        }
-      }
+    const storage = window.localStorage;
+    if (
+      !storage ||
+      typeof storage.getItem !== 'function' ||
+      typeof storage.setItem !== 'function' ||
+      typeof storage.removeItem !== 'function'
+    ) {
+      return null;
+    }
+    return storage;
+  } catch {
+    return null;
+  }
+}
+
+function isSafeId(val: unknown, maxLen: number): val is string {
+  return (
+    typeof val === 'string' &&
+    val.trim().length > 0 &&
+    val.trim().length <= maxLen &&
+    !/[\\/\0]|\.\./.test(val)
+  );
+}
+
+function normalizeAndCompactLog(candidate: unknown): DailyLog | null {
+  if (!candidate || typeof candidate !== 'object') return null;
+  const raw = candidate as Partial<DailyLog>;
+  if (
+    !isSafeId(raw.log_id, 60) ||
+    !isSafeId(raw.project_id, 40) ||
+    typeof raw.project_name !== 'string' ||
+    !raw.project_name.trim() ||
+    !Array.isArray(raw.entries)
+  ) {
+    return null;
+  }
+
+  const projectId = raw.project_id.trim();
+  const projectName = raw.project_name.trim().slice(0, 120);
+  const logDate =
+    typeof raw.log_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.log_date.trim())
+      ? raw.log_date.trim()
+      : new Date().toISOString().slice(0, 10);
+
+  const normalizedEntries: TimeEntry[] = [];
+  for (const item of raw.entries.slice(0, 500)) {
+    if (!item || typeof item !== 'object') return null;
+    const e = item as Partial<TimeEntry>;
+    if (!isSafeId(e.entry_id, 60) || typeof e.employee_id !== 'string' || !e.employee_id.trim()) {
+      return null;
+    }
+    const reg = Number(e.hours_regular ?? 0);
+    const ot = Number(e.hours_ot ?? 0);
+    const dt = Number(e.hours_dt ?? 0);
+    if (
+      !Number.isFinite(reg) ||
+      !Number.isFinite(ot) ||
+      !Number.isFinite(dt) ||
+      reg < 0 ||
+      ot < 0 ||
+      dt < 0 ||
+      reg > 24 ||
+      ot > 24 ||
+      dt > 24
+    ) {
+      return null;
+    }
+    const totalHours = Math.round((reg + ot + dt) * 100) / 100;
+    normalizedEntries.push({
+      entry_id: e.entry_id.trim(),
+      employee_id: e.employee_id.trim(),
+      employee_name: String(e.employee_name ?? e.employee_id).slice(0, 120),
+      project_id: projectId,
+      project_name: projectName,
+      cost_code: String(e.cost_code ?? '').slice(0, 40),
+      cost_code_desc: String(e.cost_code_desc ?? '').slice(0, 160),
+      work_date:
+        typeof e.work_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.work_date.trim())
+          ? e.work_date.trim()
+          : logDate,
+      hours_regular: reg,
+      hours_ot: ot,
+      hours_dt: dt,
+      pay_type: e.pay_type || 'regular',
+      notes: String(e.notes ?? '').slice(0, 500),
+      classification: String(e.classification ?? '').slice(0, 80),
+      status: e.status || 'draft',
+      source: String(e.source ?? 'manual').slice(0, 40),
+      created_at: typeof e.created_at === 'string' ? e.created_at : new Date().toISOString(),
+      approved_by: e.approved_by ?? null,
+      approved_at: e.approved_at ?? null,
+      total_hours: totalHours,
+      confidence: typeof e.confidence === 'number' && Number.isFinite(e.confidence) ? e.confidence : null,
+      review_flagged: Boolean(e.review_flagged),
+    });
+  }
+
+  const totalCrewHours =
+    normalizedEntries.reduce((acc, e) => acc + Math.round(e.total_hours * 100), 0) / 100;
+
+  return {
+    log_id: raw.log_id.trim(),
+    project_id: projectId,
+    project_name: projectName,
+    log_date: logDate,
+    weather: String(raw.weather ?? '').slice(0, 120),
+    temperature: raw.temperature ?? null,
+    site_conditions: String(raw.site_conditions ?? '').slice(0, 500),
+    work_performed: String(raw.work_performed ?? '').slice(0, 4000),
+    delays: String(raw.delays ?? '').slice(0, 2000),
+    safety_notes: String(raw.safety_notes ?? '').slice(0, 2000),
+    visitors: String(raw.visitors ?? '').slice(0, 1000),
+    equipment: String(raw.equipment ?? '').slice(0, 2000),
+    materials_received: String(raw.materials_received ?? '').slice(0, 2000),
+    superintendent: String(raw.superintendent ?? '').slice(0, 80),
+    entries: normalizedEntries,
+    status: raw.status || 'draft',
+    source: String(raw.source ?? 'manual').slice(0, 40),
+    created_at: typeof raw.created_at === 'string' ? raw.created_at : new Date().toISOString(),
+    paper_image_path:
+      typeof raw.paper_image_path === 'string' && !raw.paper_image_path.startsWith('data:')
+        ? raw.paper_image_path
+        : null,
+    ocr_raw_text:
+      typeof raw.ocr_raw_text === 'string'
+        ? raw.ocr_raw_text.slice(0, MAX_CACHED_OCR_TEXT)
+        : null,
+    ocr_doc_id: raw.ocr_doc_id ?? null,
+    client_request_id: raw.client_request_id ?? null,
+    total_crew_hours: totalCrewHours,
+  };
+}
+
+function writeKnownLogsToStorage(storage: Storage | null) {
+  if (!storage) return;
+  try {
+    const compact = Array.from(knownLogs.values()).slice(-MAX_REMEMBERED_LOGS);
+    if (compact.length === 0) {
+      storage.removeItem(KNOWN_LOGS_KEY);
+    } else {
+      storage.setItem(KNOWN_LOGS_KEY, JSON.stringify(compact));
     }
   } catch {
-    // ignore storage errors
+    // ignore storage quota or restricted-context errors
+  }
+}
+
+function loadKnownLogsFromStorage() {
+  const storage = getSafeStorage();
+  if (!storage) return;
+
+  let raw: string | null = null;
+  try {
+    raw = storage.getItem(KNOWN_LOGS_KEY);
+  } catch {
+    return;
+  }
+  if (!raw) return;
+
+  const now = Date.now();
+  let dirty = false;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      knownLogs.clear();
+      storage.removeItem(KNOWN_LOGS_KEY);
+      return;
+    }
+
+    knownLogs.clear();
+    for (const item of parsed) {
+      const maybeEnvelope = item as Partial<CachedLogEnvelope> | null;
+      const hasEnvelope =
+        Boolean(maybeEnvelope && typeof maybeEnvelope === 'object' && 'log' in maybeEnvelope);
+      const cachedAt =
+        hasEnvelope &&
+        typeof maybeEnvelope?.cached_at === 'number' &&
+        Number.isFinite(maybeEnvelope.cached_at)
+          ? maybeEnvelope.cached_at
+          : now;
+      if (now - cachedAt > CACHE_TTL_MS) {
+        dirty = true;
+        continue;
+      }
+      const normalized = normalizeAndCompactLog(hasEnvelope ? maybeEnvelope?.log : item);
+      if (!normalized) {
+        dirty = true;
+        continue;
+      }
+      knownLogs.set(normalized.log_id, { log: normalized, cached_at: cachedAt });
+    }
+    if (knownLogs.size > MAX_REMEMBERED_LOGS) {
+      const trimmed = Array.from(knownLogs.values()).slice(-MAX_REMEMBERED_LOGS);
+      knownLogs.clear();
+      for (const entry of trimmed) {
+        knownLogs.set(entry.log.log_id, entry);
+      }
+      dirty = true;
+    }
+  } catch {
+    knownLogs.clear();
+    try {
+      storage.removeItem(KNOWN_LOGS_KEY);
+    } catch {
+      // ignore cleanup error
+    }
+    return;
+  }
+
+  if (dirty) {
+    writeKnownLogsToStorage(storage);
+  }
+}
+
+export function clearRememberedLogs() {
+  knownLogs.clear();
+  const storage = getSafeStorage();
+  if (storage) {
+    try {
+      storage.removeItem(KNOWN_LOGS_KEY);
+    } catch {
+      // ignore storage error
+    }
   }
 }
 
 export function rememberLogs(items: Array<DailyLog | null | undefined>) {
   loadKnownLogsFromStorage();
+  const now = Date.now();
   let changed = false;
   for (const item of items) {
-    if (item && typeof item.log_id === 'string') {
-      knownLogs.set(item.log_id, item);
+    const normalized = normalizeAndCompactLog(item);
+    if (normalized) {
+      knownLogs.set(normalized.log_id, { log: normalized, cached_at: now });
       changed = true;
     }
   }
-  if (changed && typeof window !== 'undefined') {
-    try {
-      const compact = Array.from(knownLogs.values()).slice(-25);
-      window.localStorage.setItem(KNOWN_LOGS_KEY, JSON.stringify(compact));
-    } catch {
-      // ignore storage quota errors
+  if (knownLogs.size > MAX_REMEMBERED_LOGS) {
+    const trimmed = Array.from(knownLogs.values()).slice(-MAX_REMEMBERED_LOGS);
+    knownLogs.clear();
+    for (const entry of trimmed) {
+      knownLogs.set(entry.log.log_id, entry);
     }
+    changed = true;
+  }
+  if (changed) {
+    writeKnownLogsToStorage(getSafeStorage());
   }
 }
 
 export function getRememberedLog(logId: string): DailyLog | null {
+  if (!isSafeId(logId, 60)) return null;
   loadKnownLogsFromStorage();
-  return knownLogs.get(logId) ?? null;
+  const entry = knownLogs.get(logId.trim());
+  if (!entry) return null;
+  if (Date.now() - entry.cached_at > CACHE_TTL_MS) {
+    knownLogs.delete(entry.log.log_id);
+    writeKnownLogsToStorage(getSafeStorage());
+    return null;
+  }
+  return entry.log;
 }
 
-class ApiError extends Error {
+export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
     super(message);
     this.status = status;
   }
+}
+
+export function parseContentDispositionFilename(
+  disposition: string | null | undefined,
+  fallbackFilename: string,
+): string {
+  const raw = String(disposition || '');
+  let extracted: string | null = null;
+
+  const utf8Match = raw.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      extracted = decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ''));
+    } catch {
+      extracted = utf8Match[1].trim();
+    }
+  }
+  if (!extracted) {
+    const quotedMatch = raw.match(/filename\s*=\s*"([^"]+)"/i);
+    if (quotedMatch?.[1]) {
+      extracted = quotedMatch[1];
+    }
+  }
+  if (!extracted) {
+    const bareMatch = raw.match(/filename\s*=\s*([^;\r\n]+)/i);
+    if (bareMatch?.[1]) {
+      extracted = bareMatch[1].trim();
+    }
+  }
+
+  const sanitized = (extracted || '')
+    .split(/[\\/]/)
+    .pop()!
+    .replace(/[\r\n\0"']/g, '')
+    .trim();
+
+  if (!sanitized || sanitized === '.' || sanitized === '..') {
+    return fallbackFilename;
+  }
+  return sanitized;
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -157,17 +431,34 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 async function tryHydrate(logId: string): Promise<boolean> {
-  const cached = getRememberedLog(logId);
-  if (!cached) return false;
-  try {
-    await request<{ log: DailyLog }>('/api/logs/hydrate', {
-      method: 'POST',
-      body: JSON.stringify({ log: cached }),
-    });
-    return true;
-  } catch {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
   }
+  const existing = inflightHydrations.get(logId);
+  if (existing) return existing;
+
+  const cached = getRememberedLog(logId);
+  if (!cached) return false;
+
+  const promise = (async () => {
+    try {
+      const res = await request<{ log: DailyLog }>('/api/logs/hydrate', {
+        method: 'POST',
+        body: JSON.stringify({ log: cached }),
+      });
+      if (res?.log) {
+        rememberLogs([res.log]);
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      inflightHydrations.delete(logId);
+    }
+  })();
+
+  inflightHydrations.set(logId, promise);
+  return promise;
 }
 
 async function requestLogScoped<T>(logId: string, url: string, init?: RequestInit): Promise<T> {
@@ -445,7 +736,7 @@ export const api = {
     kind: 'payroll' | 'jobcost' | 'json' | 'summary' | 'xlsx' | 'docx' | 'pdf' | 'report',
     templateId: ExportTemplateId,
     fallbackFilename: string,
-  ): Promise<{ blob: Blob; filename: string }> => {
+  ): Promise<{ blob: Blob; filename: string; contentType: string }> => {
     const url = `/api/logs/${encodeURIComponent(logId)}/export/${encodeURIComponent(kind)}?template=${encodeURIComponent(templateId)}`;
     const doFetch = () =>
       fetch(url, {
@@ -459,20 +750,40 @@ export const api = {
     if (res.status === 404 && (await tryHydrate(logId))) {
       res = await doFetch();
     }
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok) {
       let errMsg = `Export failed (${res.status})`;
       try {
-        const json = (await res.json()) as { error?: string };
-        if (json?.error) errMsg = json.error;
+        const rawErr = await res.text();
+        if (rawErr) {
+          try {
+            const parsed = JSON.parse(rawErr) as { error?: string };
+            if (parsed?.error) errMsg = parsed.error;
+          } catch {
+            const snippet = rawErr
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 160);
+            if (snippet) errMsg = `${snippet} (${res.status})`;
+          }
+        }
       } catch {
-        // ignore non-JSON error
+        // ignore stream read error
       }
-      throw new Error(errMsg);
+      throw new ApiError(errMsg, res.status);
     }
-    const disp = res.headers.get('content-disposition') || '';
-    const match = disp.match(/filename="([^"]+)"/i);
-    const filename = match?.[1] || fallbackFilename;
-    return { blob: await res.blob(), filename };
+    if (kind !== 'report' && contentType.includes('text/html')) {
+      throw new ApiError(
+        `Export route ${url} returned HTML instead of ${kind} file. Check server deployment.`,
+        502,
+      );
+    }
+    const filename = parseContentDispositionFilename(
+      res.headers.get('content-disposition'),
+      fallbackFilename,
+    );
+    return { blob: await res.blob(), filename, contentType };
   },
   listExportHistory: () =>
     request<{ history: ExportHistoryRecord[]; templates: ExportTemplateSpec[] }>('/api/exports/history'),

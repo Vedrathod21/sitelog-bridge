@@ -684,21 +684,214 @@ export class SiteLogService {
     },
     actor?: ActorContext,
   ): DailyLog {
-    const existing = this.logs.get(incoming.log_id);
+    const createValidationError = (message: string, status = 400): Error & { status: number } => {
+      const err = new Error(message) as Error & { status: number };
+      err.status = status;
+      return err;
+    };
+
+    if (!incoming || typeof incoming !== 'object') {
+      throw createValidationError('Invalid log snapshot payload');
+    }
+
+    const logId = typeof incoming.log_id === 'string' ? incoming.log_id.trim() : '';
+    if (!logId || logId.length > 60 || /[\\/\0]|\.\./.test(logId)) {
+      throw createValidationError('Invalid log_id in hydration payload');
+    }
+
+    const projectId = typeof incoming.project_id === 'string' ? incoming.project_id.trim() : '';
+    if (!projectId || projectId.length > 40 || /[\\/\0]|\.\./.test(projectId)) {
+      throw createValidationError('Invalid project_id reference in hydration payload');
+    }
+
+    const projectName =
+      typeof incoming.project_name === 'string' ? incoming.project_name.trim() : '';
+    if (!projectName || projectName.length > 120) {
+      throw createValidationError('Invalid project_name in hydration payload');
+    }
+
+    const rawDate =
+      typeof incoming.log_date === 'string' ? incoming.log_date.trim() : '';
+    if (rawDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      throw createValidationError('Invalid log_date format (expected YYYY-MM-DD)');
+    }
+    const logDate = rawDate || todayIso();
+
+    if (incoming.entries !== undefined && !Array.isArray(incoming.entries)) {
+      throw createValidationError('entries must be an array');
+    }
+    const rawEntries = incoming.entries ?? [];
+    if (rawEntries.length > 500) {
+      throw createValidationError('Too many entries in hydration payload');
+    }
+
+    const seenEntryIds = new Set<string>();
+    const validatedEntries: Array<Partial<TimeEntry> & { entry_id: string }> = [];
+    for (const rawEntry of rawEntries) {
+      if (!rawEntry || typeof rawEntry !== 'object') {
+        throw createValidationError('Invalid time entry in hydration payload');
+      }
+      const entryId = typeof rawEntry.entry_id === 'string' ? rawEntry.entry_id.trim() : '';
+      if (!entryId || entryId.length > 60 || /[\\/\0]|\.\./.test(entryId)) {
+        throw createValidationError('Invalid entry_id in hydration payload');
+      }
+      if (seenEntryIds.has(entryId)) continue;
+      seenEntryIds.add(entryId);
+
+      const empId = typeof rawEntry.employee_id === 'string' ? rawEntry.employee_id.trim() : '';
+      if (!empId) {
+        throw createValidationError(`Entry "${entryId}" is missing employee_id`);
+      }
+
+      const reg = Number(rawEntry.hours_regular ?? 0);
+      const ot = Number(rawEntry.hours_ot ?? 0);
+      const dt = Number(rawEntry.hours_dt ?? 0);
+      if (
+        !Number.isFinite(reg) ||
+        !Number.isFinite(ot) ||
+        !Number.isFinite(dt) ||
+        reg < 0 ||
+        ot < 0 ||
+        dt < 0 ||
+        reg > 24 ||
+        ot > 24 ||
+        dt > 24
+      ) {
+        throw createValidationError(`Entry "${entryId}" has invalid hours`);
+      }
+
+      const rawPayType = String(rawEntry.pay_type || 'regular');
+      const payType: PayType =
+        rawPayType === 'overtime' ||
+        rawPayType === 'doubletime' ||
+        rawPayType === 'prevailing' ||
+        rawPayType === 'travel'
+          ? rawPayType
+          : rawPayType === 'double_time'
+            ? 'doubletime'
+            : 'regular';
+
+      validatedEntries.push({
+        ...rawEntry,
+        entry_id: entryId,
+        employee_id: empId,
+        hours_regular: reg,
+        hours_ot: ot,
+        hours_dt: dt,
+        pay_type: payType,
+      });
+    }
+
+    const existing = this.logs.get(logId);
     if (existing) {
+      if (existing.project_id !== projectId) {
+        throw createValidationError(
+          `Hydration project reference "${projectId}" does not match existing log project "${existing.project_id}".`,
+          409,
+        );
+      }
+
+      const existingIds = new Set(existing.entries.map((e) => e.entry_id));
+      let addedCount = 0;
+      for (const entry of validatedEntries) {
+        if (existingIds.has(entry.entry_id)) continue;
+        existingIds.add(entry.entry_id);
+        const worker = this.workers.get(entry.employee_id || '');
+        const code = String(entry.cost_code || '').trim();
+        const cc = code ? this.costCodes.get(code) : undefined;
+        existing.entries.push(
+          createTimeEntry({
+            ...entry,
+            project_id: existing.project_id,
+            project_name: existing.project_name,
+            work_date:
+              entry.work_date && /^\d{4}-\d{2}-\d{2}$/.test(entry.work_date)
+                ? entry.work_date
+                : existing.log_date,
+            employee_name: worker?.name || entry.employee_name || entry.employee_id,
+            classification: worker?.classification || entry.classification || '',
+            cost_code: code,
+            cost_code_desc: cc?.description || entry.cost_code_desc || '',
+          }),
+        );
+        addedCount += 1;
+      }
+
+      let metadataUpdated = false;
+      const fillIfEmpty = <K extends 'weather' | 'superintendent' | 'work_performed' | 'delays' | 'safety_notes' | 'equipment' | 'materials_received' | 'visitors'>(
+        key: K,
+      ) => {
+        const val = typeof incoming[key] === 'string' ? incoming[key]!.trim() : '';
+        if (!existing[key] && val) {
+          existing[key] = val;
+          metadataUpdated = true;
+        }
+      };
+      fillIfEmpty('weather');
+      fillIfEmpty('superintendent');
+      fillIfEmpty('work_performed');
+      fillIfEmpty('delays');
+      fillIfEmpty('safety_notes');
+      fillIfEmpty('equipment');
+      fillIfEmpty('materials_received');
+      fillIfEmpty('visitors');
+      if (existing.temperature === null && incoming.temperature) {
+        existing.temperature = String(incoming.temperature);
+        metadataUpdated = true;
+      }
+
+      if (addedCount > 0 || metadataUpdated) {
+        existing.total_crew_hours = computeCrewHours(existing.entries);
+        this.recordAudit(
+          actor,
+          'hydrate_log_merge',
+          'daily_log',
+          existing.log_id,
+          existing.project_id,
+          `Merged ${addedCount} missing entr${addedCount === 1 ? 'y' : 'ies'} into existing log #${existing.log_id}.`,
+        );
+        this.persist();
+      }
       return existing;
     }
-    const projectId = incoming.project_id || 'PRJ-2026-014';
-    const projectName = incoming.project_name || 'Workspace Project';
-    this.ensureProject(projectId, projectName, incoming.superintendent || '');
-    const normalizedEntries: TimeEntry[] = (Array.isArray(incoming.entries) ? incoming.entries : []).map(
-      (entry) => createTimeEntry({ ...entry, project_id: projectId, project_name: projectName }),
-    );
+
+    const knownProject = this.projects.get(projectId);
+    const canonicalProjectName = knownProject?.project_name || projectName;
+    if (!knownProject) {
+      this.ensureProject(projectId, canonicalProjectName, incoming.superintendent || '');
+    }
+
+    const normalizedEntries: TimeEntry[] = validatedEntries.map((entry) => {
+      const worker = this.workers.get(entry.employee_id || '');
+      const code = String(entry.cost_code || '').trim();
+      const cc = code ? this.costCodes.get(code) : undefined;
+      return createTimeEntry({
+        ...entry,
+        project_id: projectId,
+        project_name: canonicalProjectName,
+        work_date:
+          entry.work_date && /^\d{4}-\d{2}-\d{2}$/.test(entry.work_date)
+            ? entry.work_date
+            : logDate,
+        employee_name: worker?.name || entry.employee_name || entry.employee_id,
+        classification: worker?.classification || entry.classification || '',
+        cost_code: code,
+        cost_code_desc: cc?.description || entry.cost_code_desc || '',
+      });
+    });
+
+    const safeOcrDocId =
+      incoming.ocr_doc_id && this.ocrDocuments.has(incoming.ocr_doc_id)
+        ? incoming.ocr_doc_id
+        : null;
+
     const hydrated = createDailyLog({
       ...incoming,
-      log_id: incoming.log_id,
+      log_id: logId,
       project_id: projectId,
-      project_name: projectName,
+      project_name: canonicalProjectName,
+      log_date: logDate,
+      ocr_doc_id: safeOcrDocId,
       entries: normalizedEntries,
     });
     this.logs.set(hydrated.log_id, hydrated);

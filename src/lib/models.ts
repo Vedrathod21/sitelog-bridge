@@ -553,6 +553,7 @@ export function createDailyLog(partial: Partial<DailyLog>): DailyLog {
     paper_image_path: partial.paper_image_path ?? null,
     ocr_raw_text: partial.ocr_raw_text ?? null,
     ocr_doc_id: partial.ocr_doc_id ?? null,
+    client_request_id: partial.client_request_id ?? null,
     total_crew_hours: computeCrewHours(entries),
   };
 }

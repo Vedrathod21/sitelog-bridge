@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -10,9 +10,9 @@ import {
   FileText,
   X,
 } from 'lucide-react';
-import type { ExportBundle } from '../lib/exportEngine.ts';
+import { buildPrintableReportHtml, type ExportBundle } from '../lib/exportEngine.ts';
 import type { ExportTemplateId, ExportTemplateSpec } from '../lib/models.ts';
-import { api } from '../lib/api.ts';
+import { api, getRememberedLog } from '../lib/api.ts';
 
 type BundleTab = 'payroll' | 'jobcost' | 'json' | 'summary';
 
@@ -62,15 +62,79 @@ export function ExportPanel({
   const [syncingApi, setSyncingApi] = useState(false);
   const [downloadingKind, setDownloadingKind] = useState<string | null>(null);
   const [syncFeedback, setSyncFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const downloadLockRef = useRef(false);
 
   const needsOverride = !exported && (logStatus !== 'approved' || issues.length > 0);
   const isExternalConnector = templateId !== 'standard_payroll';
+
+  const triggerBlobAction = (blob: Blob, filename: string, openInTab: boolean) => {
+    if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    if (openInTab) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    } else {
+      link.download = filename;
+    }
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    const revokeDelayMs = openInTab ? 15000 : 1500;
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), revokeDelayMs);
+    } else {
+      URL.revokeObjectURL(objectUrl);
+    }
+  };
+
+  const buildOfflineFallback = (
+    kind: 'payroll' | 'jobcost' | 'json' | 'summary' | 'xlsx' | 'docx' | 'pdf' | 'report',
+    fallbackFilename: string,
+  ): { blob: Blob; filename: string } | null => {
+    if (kind === 'payroll') {
+      const text = templatePreview?.csv ?? bundle.payroll_csv;
+      const name = templatePreview?.filename ?? bundle.filenames.payroll_csv;
+      return { blob: new Blob([text], { type: 'text/csv;charset=utf-8' }), filename: name };
+    }
+    if (kind === 'jobcost') {
+      return {
+        blob: new Blob([bundle.jobcost_csv], { type: 'text/csv;charset=utf-8' }),
+        filename: bundle.filenames.jobcost_csv,
+      };
+    }
+    if (kind === 'json') {
+      return {
+        blob: new Blob([bundle.json], { type: 'application/json;charset=utf-8' }),
+        filename: bundle.filenames.json,
+      };
+    }
+    if (kind === 'summary') {
+      return {
+        blob: new Blob([bundle.summary], { type: 'text/plain;charset=utf-8' }),
+        filename: bundle.filenames.summary,
+      };
+    }
+    if (kind === 'report') {
+      const cached = getRememberedLog(logId);
+      if (cached) {
+        return {
+          blob: new Blob([buildPrintableReportHtml(cached)], { type: 'text/html;charset=utf-8' }),
+          filename: fallbackFilename,
+        };
+      }
+    }
+    return null;
+  };
 
   const handleDownloadExport = async (
     kind: 'payroll' | 'jobcost' | 'json' | 'summary' | 'xlsx' | 'docx' | 'pdf' | 'report',
     fallbackFilename: string,
     openInTab = false,
   ) => {
+    if (downloadLockRef.current) return;
+    downloadLockRef.current = true;
     setDownloadingKind(kind);
     setSyncFeedback(null);
     try {
@@ -80,31 +144,37 @@ export function ExportPanel({
         templateId,
         fallbackFilename,
       );
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      if (openInTab) {
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-      } else {
-        link.download = resolvedName;
-      }
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+      triggerBlobAction(blob, resolvedName, openInTab);
     } catch (err) {
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isOffline) {
+        const offlineResult = buildOfflineFallback(kind, fallbackFilename);
+        if (offlineResult) {
+          triggerBlobAction(offlineResult.blob, offlineResult.filename, openInTab);
+          setSyncFeedback({
+            ok: true,
+            text: `Offline mode: generated ${offlineResult.filename} from local log data.`,
+          });
+          return;
+        }
+        setSyncFeedback({
+          ok: false,
+          text: `Offline: ${kind.toUpperCase()} generation requires an active server connection.`,
+        });
+        return;
+      }
       setSyncFeedback({
         ok: false,
         text: err instanceof Error ? err.message : 'Download failed.',
       });
     } finally {
+      downloadLockRef.current = false;
       setDownloadingKind(null);
     }
   };
 
   const handleLiveApiSync = async () => {
-    if (!isExternalConnector) return;
+    if (!isExternalConnector || syncingApi) return;
     setSyncingApi(true);
     setSyncFeedback(null);
     try {
@@ -131,13 +201,18 @@ export function ExportPanel({
 
   useEffect(() => {
     let cancelled = false;
+    setTemplatePreview(null);
     setSyncFeedback(null);
     api
       .previewExport(logId, templateId)
       .then((res) => {
         if (!cancelled) setTemplatePreview(res.template_csv);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled && err instanceof Error && err.message && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          setSyncFeedback({ ok: false, text: err.message });
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -267,6 +342,7 @@ export function ExportPanel({
 
         {syncFeedback && (
           <div
+            role={syncFeedback.ok ? 'status' : 'alert'}
             className={`border-b px-6 py-2.5 text-xs ${
               syncFeedback.ok
                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200'

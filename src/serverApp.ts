@@ -83,12 +83,46 @@ function getActor(req: express.Request): ActorContext {
   return { name, role };
 }
 
+function sanitizeDownloadFilename(rawName: string, fallback = 'sitelog_export'): string {
+  const cleaned = String(rawName || '')
+    .replace(/[\r\n\0"';\\]/g, '_')
+    .replace(/\.\.+/g, '.')
+    .split('/')
+    .pop()!
+    .trim()
+    .replace(/[^\w.\- ]+/g, '_')
+    .replace(/\s+/g, '_');
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    return fallback;
+  }
+  return cleaned.slice(0, 140);
+}
+
+function setDownloadHeaders(
+  res: express.Response,
+  contentType: string,
+  filename: string,
+  disposition: 'attachment' | 'inline' = 'attachment',
+) {
+  const safe = sanitizeDownloadFilename(filename);
+  const asciiFallback = safe.replace(/[^\x20-\x7e]/g, '_');
+  res.setHeader('Content-Type', contentType);
+  res.setHeader(
+    'Content-Disposition',
+    `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(safe)}`,
+  );
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+}
+
 function requirePermission(permission: RolePermission): express.RequestHandler {
   return (req, res, next) => {
     const actor = getActor(req);
     if (!hasPermission(actor.role, permission)) {
       res.status(403).json({
         error: `Role "${ROLE_LABELS[actor.role]}" does not have permission "${permission}".`,
+        code: 'FORBIDDEN',
+        required_permissions: [permission],
       });
       return;
     }
@@ -99,9 +133,14 @@ function requirePermission(permission: RolePermission): express.RequestHandler {
 function requireAnyPermission(...permissions: RolePermission[]): express.RequestHandler {
   return (req, res, next) => {
     const actor = getActor(req);
-    if (!permissions.some((permission) => hasPermission(actor.role, permission))) {
+    if (
+      permissions.length === 0 ||
+      !permissions.some((permission) => hasPermission(actor.role, permission))
+    ) {
       res.status(403).json({
-        error: `Role "${ROLE_LABELS[actor.role]}" lacks permission to sync or modify logs.`,
+        error: `Role "${ROLE_LABELS[actor.role]}" lacks permission (${permissions.join(' or ')}).`,
+        code: 'FORBIDDEN',
+        required_permissions: permissions,
       });
       return;
     }
@@ -468,13 +507,24 @@ app.post('/api/logs', requirePermission('logs:write'), (req, res) => {
 });
 
 app.post('/api/logs/ingest', requirePermission('logs:write'), (req, res) => {
-  const raw_text = String(req.body?.raw_text ?? '').trim();
-  if (!raw_text) {
-    res.status(400).json({ error: 'raw_text is required' });
+  const schema = z.object({
+    raw_text: z.string().trim().min(1, 'raw_text is required').max(50000),
+    project_id: z.string().trim().min(1).max(40).default('PRJ-2026-014'),
+    project_name: z.string().trim().min(1).max(120).default('Downtown Commercial Tower'),
+    log_date: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'log_date must be YYYY-MM-DD')
+      .optional(),
+    allow_duplicate: z.boolean().optional().default(false),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'raw_text is required' });
     return;
   }
-  const force = Boolean(req.body?.allow_duplicate);
-  if (!force) {
+  const { raw_text, project_id, project_name, log_date, allow_duplicate } = parsed.data;
+  if (!allow_duplicate) {
     const dup = service.findDuplicateOcrDocument(raw_text);
     if (dup) {
       res.status(409).json({
@@ -485,69 +535,84 @@ app.post('/api/logs/ingest', requirePermission('logs:write'), (req, res) => {
       return;
     }
   }
-  const project_id = String(req.body?.project_id || 'PRJ-2026-014').trim();
-  const project_name = String(req.body?.project_name || 'Downtown Commercial Tower').trim();
-  const log_date = req.body?.log_date ? String(req.body.log_date) : undefined;
 
   const log = service.ingestPaperText(raw_text, project_id, project_name, log_date, getActor(req));
   res.status(201).json({ log, issues: service.validate(log.log_id) });
 });
 
 app.post('/api/logs/hydrate', requireAnyPermission('logs:write', 'exports:run'), (req, res) => {
-  const entrySchema = z.object({
-    entry_id: z.string().min(1).max(60),
-    employee_id: z.string().max(40),
-    employee_name: z.string().max(120),
-    project_id: z.string().max(40).optional(),
-    project_name: z.string().max(120).optional(),
-    cost_code: z.string().max(40).optional().default(''),
-    cost_code_desc: z.string().max(160).optional().default(''),
-    work_date: z.string().max(20).optional(),
-    hours_regular: z.number().min(0).max(24),
-    hours_ot: z.number().min(0).max(24),
-    hours_dt: z.number().min(0).max(24),
-    pay_type: z.enum(['regular', 'overtime', 'doubletime', 'prevailing', 'travel']).optional(),
-    notes: z.string().max(500).optional(),
-    classification: z.string().max(80).optional(),
-    status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
-    source: z.string().max(40).optional(),
-    created_at: z.string().max(40).optional(),
-    approved_by: z.string().max(80).nullable().optional(),
-    approved_at: z.string().max(40).nullable().optional(),
-    confidence: z.number().nullable().optional(),
-    review_flagged: z.boolean().optional(),
-  });
-  const schema = z.object({
-    log: z.object({
-      log_id: z.string().min(1).max(60),
-      project_id: z.string().min(1).max(40),
-      project_name: z.string().min(1).max(120),
-      log_date: z.string().max(20).optional(),
-      weather: z.string().max(120).optional(),
-      temperature: z.string().max(40).nullable().optional(),
-      site_conditions: z.string().max(500).optional(),
-      work_performed: z.string().max(4000).optional(),
-      delays: z.string().max(2000).optional(),
-      safety_notes: z.string().max(2000).optional(),
-      visitors: z.string().max(1000).optional(),
-      equipment: z.string().max(2000).optional(),
-      materials_received: z.string().max(2000).optional(),
-      superintendent: z.string().max(80).optional(),
+  try {
+    const safeIdRegex = /^[^\s\\/\0]+$/;
+    const payTypeEnum = z.enum(['regular', 'overtime', 'doubletime', 'double_time', 'prevailing', 'travel']);
+    const entrySchema = z.object({
+      entry_id: z.string().trim().min(1).max(60).regex(safeIdRegex, 'Invalid entry_id'),
+      employee_id: z.string().trim().min(1).max(40),
+      employee_name: z.string().max(120).optional().default(''),
+      project_id: z.string().max(40).optional(),
+      project_name: z.string().max(120).optional(),
+      cost_code: z.string().max(40).optional().default(''),
+      cost_code_desc: z.string().max(160).optional().default(''),
+      work_date: z.string().max(20).optional(),
+      hours_regular: z.number().min(0).max(24),
+      hours_ot: z.number().min(0).max(24),
+      hours_dt: z.number().min(0).max(24),
+      pay_type: payTypeEnum.optional(),
+      notes: z.string().max(500).optional(),
+      classification: z.string().max(80).optional(),
       status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
       source: z.string().max(40).optional(),
       created_at: z.string().max(40).optional(),
-      ocr_raw_text: z.string().max(20000).nullable().optional(),
-      ocr_doc_id: z.string().max(60).nullable().optional(),
-      entries: z.array(entrySchema).max(500).default([]),
-    }),
-  });
-  const parsed = schema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid log snapshot' });
-    return;
+      approved_by: z.string().max(80).nullable().optional(),
+      approved_at: z.string().max(40).nullable().optional(),
+      confidence: z.number().nullable().optional(),
+      review_flagged: z.boolean().optional(),
+    });
+    const schema = z.object({
+      log: z.object({
+        log_id: z.string().trim().min(1).max(60).regex(safeIdRegex, 'Invalid log_id'),
+        project_id: z.string().trim().min(1).max(40).regex(safeIdRegex, 'Invalid project_id'),
+        project_name: z.string().trim().min(1).max(120),
+        log_date: z
+          .string()
+          .trim()
+          .regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid log_date')
+          .optional(),
+        weather: z.string().max(120).optional(),
+        temperature: z.string().max(40).nullable().optional(),
+        site_conditions: z.string().max(500).optional(),
+        work_performed: z.string().max(4000).optional(),
+        delays: z.string().max(2000).optional(),
+        safety_notes: z.string().max(2000).optional(),
+        visitors: z.string().max(1000).optional(),
+        equipment: z.string().max(2000).optional(),
+        materials_received: z.string().max(2000).optional(),
+        superintendent: z.string().max(80).optional(),
+        status: z.enum(['draft', 'submitted', 'approved', 'exported']).optional(),
+        source: z.string().max(40).optional(),
+        created_at: z.string().max(40).optional(),
+        ocr_raw_text: z.string().max(20000).nullable().optional(),
+        ocr_doc_id: z.string().max(60).nullable().optional(),
+        client_request_id: z.string().max(100).nullable().optional(),
+        entries: z.array(entrySchema).max(500).default([]),
+      }),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid log snapshot' });
+      return;
+    }
+    const normalizedInput = {
+      ...parsed.data.log,
+      entries: parsed.data.log.entries.map((entry) => ({
+        ...entry,
+        pay_type: (entry.pay_type === 'double_time' ? 'doubletime' : entry.pay_type) as PayType | undefined,
+      })),
+    };
+    const log = service.hydrateLog(normalizedInput, getActor(req));
+    res.json({ log, issues: service.validate(log.log_id) });
+  } catch (err) {
+    handleApiError(res, err, 'Failed to hydrate daily log');
   }
-  const log = service.hydrateLog(parsed.data.log, getActor(req));
-  res.json({ log, issues: service.validate(log.log_id) });
 });
 
 // Real Multimodal Document OCR (Photo / PDF via Gemini)
@@ -678,7 +743,10 @@ app.post('/api/logs/:logId/entries', requirePermission('logs:write'), (req, res)
     hours_regular: z.number().min(0).max(24).optional().default(0),
     hours_ot: z.number().min(0).max(24).optional().default(0),
     hours_dt: z.number().min(0).max(24).optional().default(0),
-    pay_type: z.enum(['regular', 'overtime', 'double_time']).optional().default('regular'),
+    pay_type: z
+      .enum(['regular', 'overtime', 'doubletime', 'double_time', 'prevailing', 'travel'])
+      .optional()
+      .default('regular'),
     notes: z.string().max(500).optional().default(''),
     source: z.string().max(40).optional().default('manual'),
   });
@@ -693,11 +761,13 @@ app.post('/api/logs/:logId/entries', requirePermission('logs:write'), (req, res)
     return;
   }
   const logId = paramStr(req.params.logId);
+  const normalizedPayType: PayType =
+    parsed.data.pay_type === 'double_time' ? 'doubletime' : parsed.data.pay_type;
   const entry = service.addTimeEntry(
     logId,
     {
       ...parsed.data,
-      pay_type: parsed.data.pay_type as PayType,
+      pay_type: normalizedPayType,
     },
     getActor(req),
   );
@@ -716,7 +786,9 @@ app.patch('/api/logs/:logId/entries/:entryId', requirePermission('logs:write'), 
     hours_regular: z.number().min(0).max(24).optional(),
     hours_ot: z.number().min(0).max(24).optional(),
     hours_dt: z.number().min(0).max(24).optional(),
-    pay_type: z.enum(['regular', 'overtime', 'double_time']).optional(),
+    pay_type: z
+      .enum(['regular', 'overtime', 'doubletime', 'double_time', 'prevailing', 'travel'])
+      .optional(),
     notes: z.string().max(500).optional(),
     review_flagged: z.boolean().optional(),
   });
@@ -732,12 +804,15 @@ app.patch('/api/logs/:logId/entries/:entryId', requirePermission('logs:write'), 
   }
   const logId = paramStr(req.params.logId);
   const entryId = paramStr(req.params.entryId);
+  const normalizedPayType = parsed.data.pay_type
+    ? ((parsed.data.pay_type === 'double_time' ? 'doubletime' : parsed.data.pay_type) as PayType)
+    : undefined;
   const entry = service.updateTimeEntry(
     logId,
     entryId,
     {
       ...parsed.data,
-      pay_type: parsed.data.pay_type as PayType | undefined,
+      pay_type: normalizedPayType,
     },
     getActor(req),
   );
@@ -773,8 +848,16 @@ app.post('/api/logs/:logId/validate', requirePermission('logs:read'), (req, res)
 });
 
 app.post('/api/logs/:logId/approve', requirePermission('logs:approve'), (req, res) => {
+  const schema = z.object({
+    approved_by: z.string().trim().max(80).optional(),
+  });
+  const parsed = schema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid approver name' });
+    return;
+  }
   const actor = getActor(req);
-  const approvedBy = String(req.body?.approved_by || actor.name || 'Superintendent').trim();
+  const approvedBy = parsed.data.approved_by || actor.name || 'Superintendent';
   const log = service.approve(paramStr(req.params.logId), approvedBy, actor);
   if (!log) {
     res.status(404).json({ error: 'Daily log not found' });
@@ -791,7 +874,7 @@ app.get('/api/exports/history', requirePermission('logs:read'), (req, res) => {
   });
 });
 
-app.get('/api/logs/:logId/export/preview', requirePermission('logs:read'), (req, res) => {
+app.get('/api/logs/:logId/export/preview', requirePermission('exports:run'), (req, res) => {
   const logId = paramStr(req.params.logId);
   const preview = service.previewExport(logId);
   if (!preview) {
@@ -831,9 +914,16 @@ app.post('/api/logs/:logId/export', requirePermission('exports:run'), (req, res)
   res.json(exported);
 });
 
-app.get('/api/logs/:logId/export/:kind', requirePermission('logs:read'), async (req, res) => {
+app.get('/api/logs/:logId/export/:kind', requirePermission('exports:run'), async (req, res) => {
   try {
     const logId = paramStr(req.params.logId);
+    const kind = paramStr(req.params.kind);
+    const ALLOWED_KINDS = new Set(['payroll', 'jobcost', 'json', 'summary', 'xlsx', 'docx', 'pdf', 'report']);
+    if (!ALLOWED_KINDS.has(kind)) {
+      res.status(400).json({ error: `Unknown export kind "${kind}".` });
+      return;
+    }
+
     const log = service.getLog(logId);
     if (!log) {
       res.status(404).json({ error: 'Daily log not found' });
@@ -841,32 +931,27 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('logs:read'), async (
     }
     const preview = service.previewExport(logId)!;
     const { bundle, issues } = preview;
-    const kind = paramStr(req.params.kind);
     const rawTemplate = String(req.query.template || 'standard_payroll') as ExportTemplateId;
     const templateId = ALLOWED_TEMPLATE_IDS.has(rawTemplate) ? rawTemplate : 'standard_payroll';
 
     if (kind === 'payroll') {
       const result = service.getTemplateExport(logId, templateId)!;
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      setDownloadHeaders(res, 'text/csv; charset=utf-8', result.filename, 'attachment');
       res.send(result.csv);
       return;
     }
     if (kind === 'jobcost') {
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${bundle.filenames.jobcost_csv}"`);
+      setDownloadHeaders(res, 'text/csv; charset=utf-8', bundle.filenames.jobcost_csv, 'attachment');
       res.send(bundle.jobcost_csv);
       return;
     }
     if (kind === 'json') {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${bundle.filenames.json}"`);
+      setDownloadHeaders(res, 'application/json; charset=utf-8', bundle.filenames.json, 'attachment');
       res.send(bundle.json);
       return;
     }
     if (kind === 'summary') {
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${bundle.filenames.summary}"`);
+      setDownloadHeaders(res, 'text/plain; charset=utf-8', bundle.filenames.summary, 'attachment');
       res.send(bundle.summary);
       return;
     }
@@ -880,13 +965,14 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('logs:read'), async (
         expenses: service.listExpenses(log.project_id),
         issues,
       });
-      const filename = `${bundle.prefix}.xlsx`;
+      const filename = sanitizeDownloadFilename(`${bundle.prefix}.xlsx`, 'sitelog_export.xlsx');
       service.recordSingleExport(log.log_id, templateId, 'xlsx', filename, getActor(req));
-      res.setHeader(
-        'Content-Type',
+      setDownloadHeaders(
+        res,
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        filename,
+        'attachment',
       );
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.send(buf);
       return;
     }
@@ -901,13 +987,14 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('logs:read'), async (
         safetyRecords: service.listSafetyRecords(log.project_id),
         issues,
       });
-      const filename = `${bundle.prefix}_dossier.docx`;
+      const filename = sanitizeDownloadFilename(`${bundle.prefix}_dossier.docx`, 'sitelog_dossier.docx');
       service.recordSingleExport(log.log_id, templateId, 'docx', filename, getActor(req));
-      res.setHeader(
-        'Content-Type',
+      setDownloadHeaders(
+        res,
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        filename,
+        'attachment',
       );
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.send(buf);
       return;
     }
@@ -922,19 +1009,18 @@ app.get('/api/logs/:logId/export/:kind', requirePermission('logs:read'), async (
         safetyRecords: service.listSafetyRecords(log.project_id),
         issues,
       });
-      const filename = `${bundle.prefix}_dossier.pdf`;
+      const filename = sanitizeDownloadFilename(`${bundle.prefix}_dossier.pdf`, 'sitelog_dossier.pdf');
       service.recordSingleExport(log.log_id, templateId, 'pdf', filename, getActor(req));
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      setDownloadHeaders(res, 'application/pdf', filename, 'attachment');
       res.send(buf);
       return;
     }
     if (kind === 'report') {
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      const filename = sanitizeDownloadFilename(`${bundle.prefix}_report.html`, 'sitelog_report.html');
+      setDownloadHeaders(res, 'text/html; charset=utf-8', filename, 'inline');
       res.send(buildPrintableReportHtml(log));
       return;
     }
-    res.status(400).json({ error: 'Unknown export kind' });
   } catch (err) {
     handleApiError(res, err, 'Export failed');
   }
@@ -1291,8 +1377,7 @@ app.patch('/api/materials/:materialId', requirePermission('materials:write'), (r
 app.get('/api/system/backup', requirePermission('settings:write'), (req, res) => {
   const snapshot = service.getBackupSnapshot(getActor(req));
   const dateTag = snapshot.exported_at.slice(0, 10);
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="sitelog_backup_${dateTag}.json"`);
+  setDownloadHeaders(res, 'application/json; charset=utf-8', `sitelog_backup_${dateTag}.json`, 'attachment');
   res.send(JSON.stringify(snapshot, null, 2));
 });
 
