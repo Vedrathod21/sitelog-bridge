@@ -1,0 +1,399 @@
+{
+  "schema_version": 2,
+  "payroll_policy": {
+    "policy_name": "Standard Daily Overtime (Configurable)",
+    "regular_daily_limit": 8,
+    "ot_multiplier": 1.5,
+    "dt_multiplier": 2,
+    "warning_daily_hours": 12,
+    "hard_daily_limit": 24,
+    "currency": "USD",
+    "updated_at": "2026-12-26T00:00:00.000Z"
+  },
+  "projects": [
+    {
+      "project_id": "PRJ-2026-014",
+      "project_name": "Downtown Commercial Tower",
+      "location": "",
+      "manager": "",
+      "superintendent": "James Rivera",
+      "status": "active",
+      "budget_cents": null,
+      "start_date": "2026-12-26",
+      "target_end_date": "",
+      "progress_pct": 0,
+      "notes": "Seeded from original SITELOG BRIDGE demo dataset (Vedrathod21/sitelog-bridge).",
+      "created_at": "2026-12-26T09:11:52.710Z"
+    }
+  ],
+  "milestones": [],
+  "cost_codes": [
+    {
+      "code": "01-100",
+      "description": "General Conditions / Supervision",
+      "phase": "General",
+      "active": true
+    },
+    {
+      "code": "03-100",
+      "description": "Concrete Formwork",
+      "phase": "Concrete",
+      "active": true
+    },
+    {
+      "code": "03-200",
+      "description": "Reinforcing Steel",
+      "phase": "Concrete",
+      "active": true
+    },
+    {
+      "code": "03-300",
+      "description": "Cast-in-Place Concrete",
+      "phase": "Concrete",
+      "active": true
+    },
+    {
+      "code": "04-200",
+      "description": "Unit Masonry",
+      "phase": "Masonry",
+      "active": true
+    },
+    {
+      "code": "05-100",
+      "description": "Structural Steel",
+      "phase": "Metals",
+      "active": true
+    },
+    {
+      "code": "06-100",
+      "description": "Rough Carpentry",
+      "phase": "Carpentry",
+      "active": true
+    },
+    {
+      "code": "07-200",
+      "description": "Insulation",
+      "phase": "Thermal",
+      "active": true
+    },
+    {
+      "code": "08-100",
+      "description": "Doors & Frames",
+      "phase": "Openings",
+      "active": true
+    },
+    {
+      "code": "09-200",
+      "description": "Gypsum Board",
+      "phase": "Finishes",
+      "active": true
+    },
+    {
+      "code": "09-900",
+      "description": "Painting",
+      "phase": "Finishes",
+      "active": true
+    },
+    {
+      "code": "22-000",
+      "description": "Plumbing",
+      "phase": "MEP",
+      "active": true
+    },
+    {
+      "code": "23-000",
+      "description": "HVAC",
+      "phase": "MEP",
+      "active": true
+    },
+    {
+      "code": "26-000",
+      "description": "Electrical",
+      "phase": "MEP",
+      "active": true
+    },
+    {
+      "code": "31-000",
+      "description": "Earthwork",
+      "phase": "Sitework",
+      "active": true
+    },
+    {
+      "code": "32-000",
+      "description": "Exterior Improvements",
+      "phase": "Sitework",
+      "active": true
+    }
+  ],
+  "cost_code_budgets": [],
+  "expenses": [],
+  "workers": [
+    {
+      "employee_id": "E001",
+      "name": "James Rivera",
+      "classification": "Foreman",
+      "union": null,
+      "default_rate": null,
+      "shift": "Day",
+      "availability": "assigned",
+      "notes": null
+    },
+    {
+      "employee_id": "E002",
+      "name": "Maria Santos",
+      "classification": "Carpenter",
+      "union": null,
+      "default_rate": null,
+      "shift": "Day",
+      "availability": "assigned",
+      "notes": null
+    },
+    {
+      "employee_id": "E003",
+      "name": "Omar Khan",
+      "classification": "Laborer",
+      "union": null,
+      "default_rate": null,
+      "shift": "Day",
+      "availability": "assigned",
+      "notes": null
+    },
+    {
+      "employee_id": "E004",
+      "name": "Lisa Chen",
+      "classification": "Electrician",
+      "union": null,
+      "default_rate": null,
+      "shift": "Day",
+      "availability": "assigned",
+      "notes": null
+    },
+    {
+      "employee_id": "E005",
+      "name": "Derek Brooks",
+      "classification": "Laborer",
+      "union": null,
+      "default_rate": null,
+      "shift": "Day",
+      "availability": "assigned",
+      "notes": null
+    }
+  ],
+  "logs": [
+    {
+      "log_id": "2375b8cb",
+      "project_id": "PRJ-2026-014",
+      "project_name": "Downtown Commercial Tower",
+      "log_date": "2026-12-26",
+      "weather": "Sunny",
+      "temperature": "62F",
+      "site_conditions": "",
+      "work_performed": "Continued formwork on Level 3. Placed reinforcing steel for columns C12-C18. Electrical rough-in started on Level 2 mechanical room.",
+      "delays": "Delays: Concrete truck delayed 45 min due to traffic.",
+      "safety_notes": "Safety: Toolbox talk completed. No incidents.",
+      "visitors": "",
+      "equipment": "",
+      "materials_received": "",
+      "superintendent": "James Rivera",
+      "entries": [
+        {
+          "entry_id": "caa4a707",
+          "employee_id": "E001",
+          "employee_name": "James Rivera",
+          "project_id": "PRJ-2026-014",
+          "project_name": "Downtown Commercial Tower",
+          "cost_code": "01-100",
+          "cost_code_desc": "General Conditions / Supervision",
+          "work_date": "2026-12-26",
+          "hours_regular": 8,
+          "hours_ot": 0,
+          "hours_dt": 0,
+          "pay_type": "regular",
+          "notes": "",
+          "classification": "Foreman",
+          "status": "approved",
+          "source": "paper_photo",
+          "created_at": "2026-12-26T09:11:52.713Z",
+          "approved_by": "James Rivera",
+          "approved_at": "2026-12-26T09:11:52.714Z",
+          "total_hours": 8,
+          "confidence": null,
+          "review_flagged": false
+        },
+        {
+          "entry_id": "5e333088",
+          "employee_id": "E002",
+          "employee_name": "Maria Santos",
+          "project_id": "PRJ-2026-014",
+          "project_name": "Downtown Commercial Tower",
+          "cost_code": "03-100",
+          "cost_code_desc": "Concrete Formwork",
+          "work_date": "2026-12-26",
+          "hours_regular": 8,
+          "hours_ot": 0,
+          "hours_dt": 0,
+          "pay_type": "regular",
+          "notes": "",
+          "classification": "Carpenter",
+          "status": "approved",
+          "source": "paper_photo",
+          "created_at": "2026-12-26T09:11:52.713Z",
+          "approved_by": "James Rivera",
+          "approved_at": "2026-12-26T09:11:52.714Z",
+          "total_hours": 8,
+          "confidence": null,
+          "review_flagged": false
+        },
+        {
+          "entry_id": "eccdb2f0",
+          "employee_id": "E003",
+          "employee_name": "Omar Khan",
+          "project_id": "PRJ-2026-014",
+          "project_name": "Downtown Commercial Tower",
+          "cost_code": "03-200",
+          "cost_code_desc": "Reinforcing Steel",
+          "work_date": "2026-12-26",
+          "hours_regular": 6,
+          "hours_ot": 2,
+          "hours_dt": 0,
+          "pay_type": "regular",
+          "notes": "",
+          "classification": "Laborer",
+          "status": "approved",
+          "source": "paper_photo",
+          "created_at": "2026-12-26T09:11:52.713Z",
+          "approved_by": "James Rivera",
+          "approved_at": "2026-12-26T09:11:52.714Z",
+          "total_hours": 8,
+          "confidence": null,
+          "review_flagged": false
+        },
+        {
+          "entry_id": "0e1bd579",
+          "employee_id": "E004",
+          "employee_name": "Lisa Chen",
+          "project_id": "PRJ-2026-014",
+          "project_name": "Downtown Commercial Tower",
+          "cost_code": "26-000",
+          "cost_code_desc": "Electrical",
+          "work_date": "2026-12-26",
+          "hours_regular": 8,
+          "hours_ot": 0,
+          "hours_dt": 0,
+          "pay_type": "regular",
+          "notes": "",
+          "classification": "Electrician",
+          "status": "approved",
+          "source": "paper_photo",
+          "created_at": "2026-12-26T09:11:52.713Z",
+          "approved_by": "James Rivera",
+          "approved_at": "2026-12-26T09:11:52.714Z",
+          "total_hours": 8,
+          "confidence": null,
+          "review_flagged": false
+        },
+        {
+          "entry_id": "48a27554",
+          "employee_id": "E005",
+          "employee_name": "Derek Brooks",
+          "project_id": "PRJ-2026-014",
+          "project_name": "Downtown Commercial Tower",
+          "cost_code": "03-300",
+          "cost_code_desc": "Cast-in-Place Concrete",
+          "work_date": "2026-12-26",
+          "hours_regular": 8,
+          "hours_ot": 0,
+          "hours_dt": 0,
+          "pay_type": "regular",
+          "notes": "",
+          "classification": "Laborer",
+          "status": "approved",
+          "source": "paper_photo",
+          "created_at": "2026-12-26T09:11:52.713Z",
+          "approved_by": "James Rivera",
+          "approved_at": "2026-12-26T09:11:52.714Z",
+          "total_hours": 8,
+          "confidence": null,
+          "review_flagged": false
+        }
+      ],
+      "status": "approved",
+      "source": "paper_photo",
+      "created_at": "2026-12-26T09:11:52.713Z",
+      "paper_image_path": null,
+      "ocr_raw_text": "DAILY SITE LOG\nProject: Downtown Commercial Tower  Job# PRJ-2026-014\nDate: 12/26/2026\nWeather: Clear / Sunny  62F\nSuperintendent: James Rivera\n\nWork Performed:\nContinued formwork on Level 3. Placed reinforcing steel for columns C12-C18.\nElectrical rough-in started on Level 2 mechanical room.\n\nCrew Hours:\nJames Rivera     8.0   01-100\nMaria Santos     8.0   03-100\nOmar Khan        6.0  2.0OT  03-200\nLisa Chen        8.0   26-000\nDerek Brooks     8.0   03-300\n\nDelays: Concrete truck delayed 45 min due to traffic.\nSafety: Toolbox talk completed. No incidents.",
+      "ocr_doc_id": "5dde886c",
+      "total_crew_hours": 40
+    }
+  ],
+  "safety_records": [],
+  "equipment": [],
+  "materials": [],
+  "ocr_documents": [
+    {
+      "doc_id": "5dde886c",
+      "sha256_hash": "2dd22ddf432a665b8472171275a6daea82e6acd1ce2966a80eaf0f2b1251e290",
+      "filename": "pasted_paper_log.txt",
+      "mime_type": "text/plain",
+      "size_bytes": 562,
+      "provider": "heuristic-text",
+      "raw_text": "DAILY SITE LOG\nProject: Downtown Commercial Tower  Job# PRJ-2026-014\nDate: 12/26/2026\nWeather: Clear / Sunny  62F\nSuperintendent: James Rivera\n\nWork Performed:\nContinued formwork on Level 3. Placed reinforcing steel for columns C12-C18.\nElectrical rough-in started on Level 2 mechanical room.\n\nCrew Hours:\nJames Rivera     8.0   01-100\nMaria Santos     8.0   03-100\nOmar Khan        6.0  2.0OT  03-200\nLisa Chen        8.0   26-000\nDerek Brooks     8.0   03-300\n\nDelays: Concrete truck delayed 45 min due to traffic.\nSafety: Toolbox talk completed. No incidents.",
+      "overall_confidence": null,
+      "flagged_fields": [],
+      "linked_log_id": "2375b8cb",
+      "corrections": [],
+      "created_at": "2026-12-26T09:11:52.714Z"
+    }
+  ],
+  "export_history": [
+    {
+      "export_id": "6d13bbd4",
+      "log_id": "2375b8cb",
+      "project_id": "PRJ-2026-014",
+      "template_id": "standard_payroll",
+      "format": "xlsx",
+      "filename": "sitelog_PRJ-2026-014_2026-12-26.xlsx",
+      "idempotency_key": "3e9c8099fda37ed7",
+      "record_count": 5,
+      "status": "completed",
+      "exported_by": "Super Admin",
+      "exported_at": "2026-12-26T09:12:02.845Z",
+      "error_message": null
+    }
+  ],
+  "audit_events": [
+    {
+      "audit_id": "3715d8db",
+      "timestamp": "2026-12-26T09:11:52.714Z",
+      "actor_name": "System Seed",
+      "actor_role": "super_admin",
+      "action": "seed_demo",
+      "entity_type": "daily_log",
+      "entity_id": "2375b8cb",
+      "project_id": "PRJ-2026-014",
+      "summary": "Initialized workspace with original SITELOG BRIDGE PRJ-2026-014 demo log (no fabricated rates or incidents)."
+    },
+    {
+      "audit_id": "237a8c0e",
+      "timestamp": "2026-12-26T09:11:52.714Z",
+      "actor_name": "James Rivera",
+      "actor_role": "superintendent",
+      "action": "approve_log",
+      "entity_type": "daily_log",
+      "entity_id": "2375b8cb",
+      "project_id": "PRJ-2026-014",
+      "summary": "Approved log #2375b8cb (40h) as James Rivera."
+    },
+    {
+      "audit_id": "7987ec0e",
+      "timestamp": "2026-12-26T09:11:52.714Z",
+      "actor_name": "System Seed",
+      "actor_role": "super_admin",
+      "action": "ingest_paper_text",
+      "entity_type": "daily_log",
+      "entity_id": "2375b8cb",
+      "project_id": "PRJ-2026-014",
+      "summary": "Ingested paper text via heuristic parser (5 entries)."
+    }
+  ]
+}

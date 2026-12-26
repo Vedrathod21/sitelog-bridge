@@ -1,21 +1,44 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --color-cd-black: #030509;
   --color-cd-midnight: #080f1d;
   --color-cd-surface: #0d1526;
-  --color-cd-ivory: #f4f3ef;
-  --color-cd-silver: #d9e0e8;
-  --color-cd-platinum: #aab7c8;
   --color-cd-gold: #c8a96b;
   --color-cd-gold-soft: #d9be85;
   --color-cd-blue: #315d91;
   --color-cd-violet: #6550a0;
-  --color-cd-muted: #929cab;
-  --color-cd-border: #252f3d;
-  --font-display: "Cinzel", Georgia, serif;
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --color-cd-silver: #d9e0e8;
+  --color-cd-platinum: #aab7c8;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --cd-bg: #f6f7f9;
+  --cd-sidebar: #ffffff;
+  --cd-surface: #ffffff;
+  --cd-surface-subtle: #f1f3f7;
+  --cd-border: #e2e6ee;
+  --cd-text: #0f172a;
+  --cd-text-secondary: #475569;
+  --cd-text-muted: #64748b;
+  --cd-accent: #8f6b29;
+  --cd-accent-bg: rgba(143, 107, 41, 0.1);
+}
+
+.dark {
+  --cd-bg: #030509;
+  --cd-sidebar: #080f1d;
+  --cd-surface: #080f1d;
+  --cd-surface-subtle: #0d1526;
+  --cd-border: #1e2838;
+  --cd-text: #f4f3ef;
+  --cd-text-secondary: #c9d2de;
+  --cd-text-muted: #8b96a7;
+  --cd-accent: #c8a96b;
+  --cd-accent-bg: rgba(200, 169, 107, 0.14);
 }
 
 @layer base {
@@ -23,31 +46,27 @@
   body,
   #root {
     min-height: 100%;
-    background-color: #030509;
-    color: #f4f3ef;
-    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    background-color: var(--cd-bg);
+    color: var(--cd-text);
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   }
 
-  body {
-    background-image:
-      radial-gradient(circle at 12% 0%, rgba(49, 93, 145, 0.14), transparent 42%),
-      radial-gradient(circle at 88% 8%, rgba(101, 80, 160, 0.1), transparent 38%);
-    background-attachment: fixed;
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Custom subtle scrollbars for data tables and previews */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #080f1d;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #252f3d;
+  background: rgba(148, 163, 184, 0.35);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4759;
+  background: rgba(148, 163, 184, 0.55);
 }

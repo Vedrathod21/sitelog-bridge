@@ -1,5 +1,6 @@
 {
   "name": "SITELOG BRIDGE",
   "description": "Cloud Dynasty paper-to-digital same-day field reporting that outputs payroll and cost-code ready data.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,45 +1,129 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
+  Briefcase,
   CheckCircle2,
   ClipboardList,
+  DollarSign,
   Download,
   FilePlus2,
   HardHat,
   Layers,
+  Menu,
+  MessageSquareText,
+  Moon,
   Plus,
   ScanText,
+  Shield,
   ShieldCheck,
+  Sun,
   Trash2,
+  Wrench,
+  X,
 } from 'lucide-react';
-import { api } from './lib/api.ts';
-import type { DailyLogWithIssues } from './lib/api.ts';
-import type { CostCode, DailyLog, PayType, Worker } from './lib/models.ts';
-import { simulateOcrFromPaperText } from './lib/ocrBridge.ts';
+import { api, setClientActor } from './lib/api.ts';
+import type { DailyLogWithIssues, RoleMeta } from './lib/api.ts';
+import { DEFAULT_PAYROLL_POLICY, ROLE_LABELS } from './lib/models.ts';
+import type {
+  AuditEvent,
+  CostCode,
+  CostCodeBudget,
+  DailyLog,
+  EquipmentItem,
+  ExportHistoryRecord,
+  ExportTemplateId,
+  ExportTemplateSpec,
+  MaterialRecord,
+  PayType,
+  PayrollPolicy,
+  Project,
+  ProjectExpense,
+  ProjectMilestone,
+  SafetyRecord,
+  UserRole,
+  Worker,
+} from './lib/models.ts';
+import type { DashboardMetrics } from './lib/service.ts';
 import type { ExportBundle } from './lib/exportEngine.ts';
+import { DashboardView } from './components/DashboardView.tsx';
+import { OcrIntakeView } from './components/OcrIntakeView.tsx';
+import { AssistantView } from './components/AssistantView.tsx';
+import { CostsView, ProjectsView } from './components/ProjectsCostsView.tsx';
+import { OperationsView } from './components/OperationsView.tsx';
+import { GovernanceView } from './components/GovernanceView.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
 
-type NavView = 'logs' | 'ingest' | 'codes' | 'workers';
+type NavView =
+  | 'dashboard'
+  | 'logs'
+  | 'ingest'
+  | 'assistant'
+  | 'projects'
+  | 'costs'
+  | 'workforce'
+  | 'operations'
+  | 'codes'
+  | 'governance';
 
-const STATUS_STYLE: Record<string, string> = {
-  draft: 'border-[#3a4759] bg-[#162033] text-[#aab7c8]',
-  submitted: 'border-[#315d91]/60 bg-[#315d91]/20 text-[#b7d3f2]',
-  approved: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-  exported: 'border-[#c8a96b]/60 bg-[#c8a96b]/15 text-[#e6cf99]',
+const NAV_ITEMS: Array<{ id: NavView; label: string; icon: typeof BarChart3 }> = [
+  { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+  { id: 'logs', label: 'Daily Logs', icon: ClipboardList },
+  { id: 'ingest', label: 'OCR Intake', icon: ScanText },
+  { id: 'assistant', label: 'Site Assistant', icon: MessageSquareText },
+  { id: 'projects', label: 'Projects', icon: Briefcase },
+  { id: 'costs', label: 'Costs & Policy', icon: DollarSign },
+  { id: 'workforce', label: 'Workforce', icon: HardHat },
+  { id: 'operations', label: 'Operations', icon: Wrench },
+  { id: 'codes', label: 'Cost Codes', icon: Layers },
+  { id: 'governance', label: 'Governance', icon: Shield },
+];
+
+const VIEW_LABELS: Record<NavView, string> = {
+  dashboard: 'Executive Dashboard',
+  logs: 'Daily Site Logs',
+  ingest: 'OCR & Paper Intake',
+  assistant: 'Construction Site Assistant',
+  projects: 'Projects & Milestones',
+  costs: 'Cost Management & Policy',
+  workforce: 'Workforce Roster',
+  operations: 'Safety, Equipment & Materials',
+  codes: 'Cost Codes',
+  governance: 'Audit, Roles & Exports',
 };
 
 export default function App() {
-  const [view, setView] = useState<NavView>('logs');
+  const [view, setView] = useState<NavView>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isDark, setIsDark] = useState(true);
+  const [activeRole, setActiveRole] = useState<UserRole>('super_admin');
+  const [projectFilter, setProjectFilter] = useState<string>('');
+
+  const [loading, setLoading] = useState(true);
+  const [banner, setBanner] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [roles, setRoles] = useState<RoleMeta[]>([]);
+  const [templates, setTemplates] = useState<ExportTemplateSpec[]>([]);
+  const [policy, setPolicy] = useState<PayrollPolicy>(DEFAULT_PAYROLL_POLICY);
+
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [milestones, setMilestones] = useState<ProjectMilestone[]>([]);
   const [logs, setLogs] = useState<DailyLogWithIssues[]>([]);
   const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
   const [selectedLog, setSelectedLog] = useState<DailyLog | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [costCodes, setCostCodes] = useState<CostCode[]>([]);
+  const [budgets, setBudgets] = useState<CostCodeBudget[]>([]);
+  const [expenses, setExpenses] = useState<ProjectExpense[]>([]);
   const [workers, setWorkers] = useState<Worker[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [banner, setBanner] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [safetyRecords, setSafetyRecords] = useState<SafetyRecord[]>([]);
+  const [equipment, setEquipment] = useState<EquipmentItem[]>([]);
+  const [materials, setMaterials] = useState<MaterialRecord[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [exportHistory, setExportHistory] = useState<ExportHistoryRecord[]>([]);
 
-  // Add Time Entry state
+  // Log Entry form
   const [newEmpId, setNewEmpId] = useState('E001');
   const [newCostCode, setNewCostCode] = useState('03-100');
   const [newReg, setNewReg] = useState('8');
@@ -47,88 +131,128 @@ export default function App() {
   const [newDt, setNewDt] = useState('0');
   const [newPayType, setNewPayType] = useState<PayType>('regular');
   const [newNotes, setNewNotes] = useState('');
-
-  // Approval input
   const [approverName, setApproverName] = useState('James Rivera');
 
-  // New blank log modal
+  // New log modal
   const [showNewLogModal, setShowNewLogModal] = useState(false);
-  const [blankProjectId, setBlankProjectId] = useState('PRJ-2026-015');
-  const [blankProjectName, setBlankProjectName] = useState('');
+  const [blankProjectId, setBlankProjectId] = useState('PRJ-2026-014');
+  const [blankProjectName, setBlankProjectName] = useState('Downtown Commercial Tower');
   const [blankDate, setBlankDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [blankSuper, setBlankSuper] = useState('James Rivera');
   const [blankWeather, setBlankWeather] = useState('Clear');
 
-  // Paper ingest view state
-  const [rawPaperText, setRawPaperText] = useState('');
-  const [ingestProjectId, setIngestProjectId] = useState('PRJ-2026-014');
-  const [ingestProjectName, setIngestProjectName] = useState('Downtown Commercial Tower');
-  const [ingestDate, setIngestDate] = useState('2026-12-26');
-  const [ingesting, setIngesting] = useState(false);
-
-  // Export modal state
+  // Export panel
   const [exportBundle, setExportBundle] = useState<ExportBundle | null>(null);
   const [exportIssues, setExportIssues] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
 
-  // Cost codes add form
+  // Cost codes form
   const [ccCode, setCcCode] = useState('');
   const [ccDesc, setCcDesc] = useState('');
   const [ccPhase, setCcPhase] = useState('');
 
-  // Worker add form
+  // Workforce form
   const [wkId, setWkId] = useState('');
   const [wkName, setWkName] = useState('');
   const [wkClass, setWkClass] = useState('');
+  const [wkUnion, setWkUnion] = useState('');
+  const [wkRate, setWkRate] = useState('');
+  const [wkShift, setWkShift] = useState('Day');
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) root.classList.add('dark');
+    else root.classList.remove('dark');
+  }, [isDark]);
 
   const notify = useCallback((kind: 'success' | 'error', text: string) => {
     setBanner({ kind, text });
     window.setTimeout(() => {
       setBanner((prev) => (prev?.text === text ? null : prev));
-    }, 4000);
+    }, 4500);
   }, []);
 
-  const loadAll = useCallback(async (preferredLogId?: string) => {
-    try {
-      const [logsRes, ccRes, wkRes] = await Promise.all([
-        api.listLogs(),
-        api.listCostCodes(),
-        api.listWorkers(),
-      ]);
-      setLogs(logsRes.logs);
-      setCostCodes(ccRes.cost_codes);
-      setWorkers(wkRes.workers);
+  const refreshWorkspace = useCallback(
+    async (preferredLogId?: string, filterProj?: string) => {
+      const pf = filterProj !== undefined ? filterProj : projectFilter;
+      try {
+        const [
+          metaRes,
+          dashRes,
+          projRes,
+          logsRes,
+          ccRes,
+          costsRes,
+          wkRes,
+          safetyRes,
+          opsRes,
+          auditRes,
+          expRes,
+        ] = await Promise.all([
+          api.getMeta(),
+          api.getDashboard({ project_id: pf || undefined }),
+          api.listProjects(),
+          api.listLogs(pf || undefined),
+          api.listCostCodes(),
+          api.getCosts(pf || undefined),
+          api.listWorkers(),
+          api.listSafety(pf || undefined),
+          api.getOperations(pf || undefined),
+          api.getAudit(),
+          api.listExportHistory(),
+        ]);
 
-      const targetId =
-        preferredLogId && logsRes.logs.some((l) => l.log_id === preferredLogId)
-          ? preferredLogId
-          : logsRes.logs[0]?.log_id ?? null;
+        setAiConfigured(metaRes.ai_configured);
+        setRoles(metaRes.roles);
+        setTemplates(metaRes.export_templates);
+        setPolicy(metaRes.payroll_policy);
+        setMetrics(dashRes.metrics);
+        setProjects(projRes.projects);
+        setMilestones(projRes.milestones);
+        setLogs(logsRes.logs);
+        setCostCodes(ccRes.cost_codes);
+        setBudgets(costsRes.budgets);
+        setExpenses(costsRes.expenses);
+        setWorkers(wkRes.workers);
+        setSafetyRecords(safetyRes.records);
+        setEquipment(opsRes.equipment);
+        setMaterials(opsRes.materials);
+        setAuditEvents(auditRes.events);
+        setExportHistory(expRes.history);
 
-      setSelectedLogId(targetId);
-      if (targetId) {
-        const detail = await api.getLog(targetId);
-        setSelectedLog(detail.log);
-        setIssues(detail.issues);
-        if (detail.log.superintendent) {
-          setApproverName(detail.log.superintendent);
+        const targetId =
+          preferredLogId && logsRes.logs.some((l) => l.log_id === preferredLogId)
+            ? preferredLogId
+            : logsRes.logs[0]?.log_id ?? null;
+
+        setSelectedLogId(targetId);
+        if (targetId) {
+          const detail = await api.getLog(targetId);
+          setSelectedLog(detail.log);
+          setIssues(detail.issues);
+          if (detail.log.superintendent) setApproverName(detail.log.superintendent);
+        } else {
+          setSelectedLog(null);
+          setIssues([]);
         }
-      } else {
-        setSelectedLog(null);
-        setIssues([]);
+      } catch (err) {
+        notify('error', err instanceof Error ? err.message : 'Failed to load workspace data.');
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Failed to load data');
-    } finally {
-      setLoading(false);
-    }
-  }, [notify]);
+    },
+    [notify, projectFilter],
+  );
 
   useEffect(() => {
-    loadAll();
-    api.getSamplePaper()
-      .then((res) => setRawPaperText(res.raw_text))
-      .catch(() => {});
-  }, [loadAll]);
+    refreshWorkspace();
+  }, [refreshWorkspace]);
+
+  const handleRoleChange = (role: UserRole) => {
+    setActiveRole(role);
+    setClientActor(role, ROLE_LABELS[role]);
+    notify('success', `Switched active workspace role to ${ROLE_LABELS[role]}.`);
+  };
 
   const handleSelectLog = async (logId: string) => {
     setSelectedLogId(logId);
@@ -138,18 +262,22 @@ export default function App() {
       setIssues(detail.issues);
       if (detail.log.superintendent) setApproverName(detail.log.superintendent);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Failed to load log');
+      notify('error', err instanceof Error ? err.message : 'Failed to load log.');
     }
   };
 
-  const syncLogState = (log: DailyLog, nextIssues: string[]) => {
+  const syncLogState = async (log: DailyLog, nextIssues: string[]) => {
     setSelectedLog(log);
     setIssues(nextIssues);
     setLogs((prev) =>
-      prev.map((l) =>
-        l.log_id === log.log_id ? { ...log, validation_issues: nextIssues } : l,
-      ),
+      prev.map((l) => (l.log_id === log.log_id ? { ...log, validation_issues: nextIssues } : l)),
     );
+    try {
+      const dash = await api.getDashboard({ project_id: projectFilter || undefined });
+      setMetrics(dash.metrics);
+    } catch {
+      // non-fatal
+    }
   };
 
   const handleAddEntry = async (e: React.FormEvent) => {
@@ -165,11 +293,11 @@ export default function App() {
         pay_type: newPayType,
         notes: newNotes.trim(),
       });
-      syncLogState(res.log, res.issues);
+      await syncLogState(res.log, res.issues);
       setNewNotes('');
-      notify('success', `Added entry for ${res.entry.employee_name}`);
+      notify('success', `Added entry for ${res.entry.employee_name}.`);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Could not add entry');
+      notify('error', err instanceof Error ? err.message : 'Could not add entry.');
     }
   };
 
@@ -180,9 +308,9 @@ export default function App() {
     if (!selectedLog) return;
     try {
       const res = await api.updateEntry(selectedLog.log_id, entryId, patch);
-      syncLogState(res.log, res.issues);
+      await syncLogState(res.log, res.issues);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Could not update entry');
+      notify('error', err instanceof Error ? err.message : 'Could not update entry.');
     }
   };
 
@@ -190,23 +318,32 @@ export default function App() {
     if (!selectedLog) return;
     try {
       const res = await api.deleteEntry(selectedLog.log_id, entryId);
-      syncLogState(res.log, res.issues);
-      notify('success', 'Entry removed');
+      await syncLogState(res.log, res.issues);
+      notify('success', 'Entry removed.');
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Could not remove entry');
+      notify('error', err instanceof Error ? err.message : 'Could not remove entry.');
     }
   };
 
   const handleMetaBlur = async (
-    field: 'work_performed' | 'delays' | 'safety_notes' | 'weather' | 'temperature' | 'superintendent',
+    field:
+      | 'work_performed'
+      | 'delays'
+      | 'safety_notes'
+      | 'weather'
+      | 'temperature'
+      | 'superintendent'
+      | 'equipment'
+      | 'materials_received'
+      | 'visitors',
     value: string,
   ) => {
     if (!selectedLog) return;
     try {
       const res = await api.updateLog(selectedLog.log_id, { [field]: value });
-      syncLogState(res.log, res.issues);
+      await syncLogState(res.log, res.issues);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Failed to update log');
+      notify('error', err instanceof Error ? err.message : 'Failed to update log.');
     }
   };
 
@@ -215,24 +352,24 @@ export default function App() {
     try {
       const res = await api.validateLog(selectedLog.log_id);
       setIssues(res.issues);
-      if (res.valid) {
-        notify('success', 'All entries valid for payroll export.');
-      } else {
-        notify('error', `Found ${res.issues.length} validation issue(s).`);
-      }
+      if (res.valid) notify('success', 'All entries pass payroll & cost-code validation.');
+      else notify('error', `Found ${res.issues.length} validation warning(s).`);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Validation failed');
+      notify('error', err instanceof Error ? err.message : 'Validation failed.');
     }
   };
 
   const handleApprove = async () => {
     if (!selectedLog) return;
     try {
-      const res = await api.approveLog(selectedLog.log_id, approverName.trim() || 'Superintendent');
-      syncLogState(res.log, res.issues);
+      const res = await api.approveLog(
+        selectedLog.log_id,
+        approverName.trim() || 'Superintendent',
+      );
+      await syncLogState(res.log, res.issues);
       notify('success', `Approved as ${approverName.trim() || 'Superintendent'}.`);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Approval failed');
+      notify('error', err instanceof Error ? err.message : 'Approval denied or failed.');
     }
   };
 
@@ -243,21 +380,23 @@ export default function App() {
       setExportBundle(res.bundle);
       setExportIssues(res.issues);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Could not generate export preview');
+      notify('error', err instanceof Error ? err.message : 'Could not prepare export.');
     }
   };
 
-  const handleMarkExported = async () => {
+  const handleMarkExported = async (templateId: ExportTemplateId) => {
     if (!selectedLog) return;
     setExporting(true);
     try {
-      const res = await api.exportLog(selectedLog.log_id);
-      syncLogState(res.log, res.issues);
+      const res = await api.exportLog(selectedLog.log_id, templateId);
+      await syncLogState(res.log, res.issues);
       setExportBundle(res.bundle);
       setExportIssues(res.issues);
-      notify('success', 'Daily log finalized and marked exported.');
+      const expRes = await api.listExportHistory();
+      setExportHistory(expRes.history);
+      notify('success', 'Export bundle finalized and recorded in history.');
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Export failed');
+      notify('error', err instanceof Error ? err.message : 'Export failed.');
     } finally {
       setExporting(false);
     }
@@ -265,10 +404,7 @@ export default function App() {
 
   const handleCreateBlankLog = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!blankProjectId.trim() || !blankProjectName.trim()) {
-      notify('error', 'Project ID and Project Name are required.');
-      return;
-    }
+    if (!blankProjectId.trim() || !blankProjectName.trim()) return;
     try {
       const res = await api.createLog({
         project_id: blankProjectId.trim(),
@@ -278,43 +414,15 @@ export default function App() {
         weather: blankWeather.trim(),
       });
       setShowNewLogModal(false);
-      setBlankProjectName('');
-      await loadAll(res.log.log_id);
-      notify('success', `Created daily log ${res.log.log_id}`);
-    } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Failed to create log');
-    }
-  };
-
-  const liveOcrPreview = useMemo(() => {
-    if (!rawPaperText.trim()) return null;
-    return simulateOcrFromPaperText(rawPaperText, workers);
-  }, [rawPaperText, workers]);
-
-  const handleIngestPaper = async () => {
-    if (!rawPaperText.trim()) {
-      notify('error', 'Paste OCR / paper log text first.');
-      return;
-    }
-    setIngesting(true);
-    try {
-      const res = await api.ingestPaper({
-        raw_text: rawPaperText,
-        project_id: ingestProjectId.trim() || 'PRJ-001',
-        project_name: ingestProjectName.trim() || 'Demo Commercial Tower',
-        log_date: ingestDate,
-      });
-      await loadAll(res.log.log_id);
       setView('logs');
-      notify('success', `Ingested ${res.log.entries.length} crew entries from paper text.`);
+      await refreshWorkspace(res.log.log_id);
+      notify('success', `Created daily log #${res.log.log_id}.`);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Failed to ingest paper log');
-    } finally {
-      setIngesting(false);
+      notify('error', err instanceof Error ? err.message : 'Could not create log.');
     }
   };
 
-  const handleAddCostCode = async (e: React.FormEvent) => {
+  const handleSaveCostCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ccCode.trim() || !ccDesc.trim()) return;
     try {
@@ -327,30 +435,85 @@ export default function App() {
       setCcCode('');
       setCcDesc('');
       setCcPhase('');
-      notify('success', `Cost code ${res.cost_code.code} added.`);
+      notify('success', `Saved cost code ${res.cost_code.code}.`);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Failed to add cost code');
+      notify('error', err instanceof Error ? err.message : 'Could not save cost code.');
     }
   };
 
-  const handleAddWorker = async (e: React.FormEvent) => {
+  const handleSaveWorker = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wkId.trim() || !wkName.trim()) return;
     try {
       const res = await api.addWorker({
         employee_id: wkId.trim(),
         name: wkName.trim(),
-        classification: wkClass.trim() || undefined,
+        classification: wkClass.trim() || null,
+        union: wkUnion.trim() || null,
+        default_rate: wkRate.trim() !== '' ? Number(wkRate) : null,
+        shift: wkShift,
+        availability: 'assigned',
       });
       setWorkers(res.workers);
       setWkId('');
       setWkName('');
       setWkClass('');
-      notify('success', `Added worker ${res.worker.name}.`);
+      setWkUnion('');
+      setWkRate('');
+      const dash = await api.getDashboard({ project_id: projectFilter || undefined });
+      setMetrics(dash.metrics);
+      notify('success', `Saved worker ${res.worker.name}.`);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Failed to add worker');
+      notify('error', err instanceof Error ? err.message : 'Could not save worker.');
     }
   };
+
+  const navigate = (next: string) => {
+    setView(next as NavView);
+    setMobileMenuOpen(false);
+  };
+
+  const renderSidebarContent = () => (
+    <div className="flex h-full flex-col justify-between p-4">
+      <div>
+        <div className="mb-6 px-2 pt-1">
+          <div className="text-sm font-bold tracking-[0.14em] text-[var(--cd-text)]">
+            SITELOG BRIDGE
+          </div>
+          <p className="mt-0.5 text-[11px] text-[var(--cd-text-muted)]">
+            Cloud Dynasty
+          </p>
+        </div>
+
+        <nav className="space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = view === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigate(item.id)}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition ${
+                  active
+                    ? 'bg-[var(--cd-accent-bg)] text-[var(--cd-text)]'
+                    : 'text-[var(--cd-text-secondary)] hover:bg-[var(--cd-surface-subtle)] hover:text-[var(--cd-text)]'
+                }`}
+              >
+                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--cd-accent)]' : 'text-[var(--cd-text-muted)]'}`} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="border-t border-[var(--cd-border)] px-2 pt-4 text-[11px] text-[var(--cd-text-muted)]">
+        <p className="font-medium text-[var(--cd-text-secondary)]">Beyond Boundaries.</p>
+        <p>Beyond Time.</p>
+      </div>
+    </div>
+  );
 
   const totalReg = selectedLog
     ? selectedLog.entries.reduce((s, e) => s + e.hours_regular, 0)
@@ -358,116 +521,335 @@ export default function App() {
   const totalOt = selectedLog
     ? selectedLog.entries.reduce((s, e) => s + e.hours_ot, 0)
     : 0;
+  const totalDt = selectedLog
+    ? selectedLog.entries.reduce((s, e) => s + e.hours_dt, 0)
+    : 0;
 
   return (
-    <div className="min-h-screen bg-[#030509] text-[#f4f3ef]">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-[#252f3d] bg-[#080f1d]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-5 py-3.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#c8a96b]/50 bg-[#0d1526] text-[#c8a96b]">
-              <ClipboardList className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-baseline gap-2.5">
-                <h1 className="font-display text-lg font-semibold tracking-[0.12em] text-[#f4f3ef]">
-                  SITELOG BRIDGE
-                </h1>
-                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#c8a96b]">
-                  Cloud Dynasty
-                </span>
-              </div>
-              <p className="text-[11px] text-[#929cab]">
-                Paper-to-Digital Same-Day Field Reporting · Beyond Boundaries. Beyond Time.
-              </p>
-            </div>
-          </div>
-
-          <nav className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'logs', label: 'Daily Logs', icon: ClipboardList },
-                { id: 'ingest', label: 'Ingest Paper', icon: ScanText },
-                { id: 'codes', label: 'Cost Codes', icon: Layers },
-                { id: 'workers', label: 'Crew', icon: HardHat },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = view === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setView(item.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                    active
-                      ? 'border-[#c8a96b] bg-[#c8a96b]/15 text-[#f4f3ef]'
-                      : 'border-transparent text-[#aab7c8] hover:border-[#252f3d] hover:bg-[#0d1526] hover:text-[#f4f3ef]'
-                  }`}
-                >
-                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#c8a96b]' : ''}`} />
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
+    <div className="flex min-h-screen bg-[var(--cd-bg)] text-[var(--cd-text)]">
+      {/* Desktop Sidebar */}
+      <aside className="hidden w-60 shrink-0 border-r border-[var(--cd-border)] bg-[var(--cd-sidebar)] lg:block">
+        <div className="sticky top-0 h-screen overflow-y-auto">
+          {renderSidebarContent()}
         </div>
-      </header>
+      </aside>
 
-      {/* Inline notification */}
-      {banner && (
-        <div className="mx-auto max-w-[1440px] px-5 pt-4">
-          <div
-            className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs font-medium ${
-              banner.kind === 'success'
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              {banner.kind === 'success' ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-              ) : (
-                <AlertTriangle className="h-4 w-4 text-amber-400" />
-              )}
-              {banner.text}
-            </span>
-            <button
-              type="button"
-              onClick={() => setBanner(null)}
-              className="text-[#aab7c8] hover:text-[#f4f3ef]"
-            >
-              Dismiss
-            </button>
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="w-64 border-r border-[var(--cd-border)] bg-[var(--cd-sidebar)] shadow-2xl">
+            <div className="flex justify-end p-2">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-lg p-2 text-[var(--cd-text-muted)]"
+                aria-label="Close navigation"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {renderSidebarContent()}
           </div>
+          <button
+            type="button"
+            className="flex-1 bg-black/50"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close navigation backdrop"
+          />
         </div>
       )}
 
-      {/* Main content */}
-      <main className="mx-auto max-w-[1440px] px-5 py-6">
-        {loading ? (
-          <div className="flex h-64 items-center justify-center rounded-xl border border-[#252f3d] bg-[#080f1d] text-sm text-[#929cab]">
-            Loading SITELOG BRIDGE workspace...
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-[var(--cd-border)] bg-[var(--cd-surface)]/95 px-5 py-3 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-lg border border-[var(--cd-border)] p-1.5 text-[var(--cd-text-secondary)] lg:hidden"
+              aria-label="Open menu"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="truncate text-sm">
+              <span className="text-[var(--cd-text-muted)]">Cloud Dynasty / </span>
+              <span className="font-semibold text-[var(--cd-text)]">{VIEW_LABELS[view]}</span>
+            </div>
           </div>
-        ) : view === 'logs' ? (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Sidebar: Logs list */}
-            <aside className="space-y-3 lg:col-span-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#aab7c8]">
-                  Field Logs ({logs.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setShowNewLogModal(true)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#c8a96b]/60 bg-[#c8a96b]/10 px-2.5 py-1 text-xs font-medium text-[#e6cf99] transition hover:bg-[#c8a96b]/20"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  New Log
-                </button>
-              </div>
 
-              <div className="space-y-2">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <select
+              value={projectFilter}
+              onChange={(e) => {
+                const next = e.target.value;
+                setProjectFilter(next);
+                refreshWorkspace(undefined, next);
+              }}
+              className="hidden rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2.5 py-1.5 text-xs text-[var(--cd-text)] sm:block"
+              aria-label="Filter by project"
+            >
+              <option value="">All Projects</option>
+              {projects.map((p) => (
+                <option key={p.project_id} value={p.project_id}>
+                  {p.project_id}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setIsDark((d) => !d)}
+              className="rounded-lg border border-[var(--cd-border)] p-2 text-[var(--cd-text-secondary)] transition hover:border-[var(--cd-accent)] hover:text-[var(--cd-text)]"
+              aria-label="Toggle color theme"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowNewLogModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#c8a96b] px-3.5 py-2 text-xs font-semibold text-[#030509] whitespace-nowrap transition hover:bg-[#d9be85]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New Log
+            </button>
+          </div>
+        </header>
+
+        {/* Feedback Banner */}
+        {banner && (
+          <div className="px-5 pt-4">
+            <div
+              className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs font-medium ${
+                banner.kind === 'success'
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                {banner.kind === 'success' ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 text-amber-500" />
+                )}
+                {banner.text}
+              </span>
+              <button
+                type="button"
+                onClick={() => setBanner(null)}
+                className="text-xs underline underline-offset-2"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        <main className="mx-auto w-full max-w-[1400px] flex-1 p-5">
+          {loading ? (
+            <div className="flex h-64 items-center justify-center rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] text-sm text-[var(--cd-text-muted)]">
+              Loading SITELOG BRIDGE workspace...
+            </div>
+          ) : view === 'dashboard' ? (
+            <DashboardView
+              metrics={metrics}
+              policy={policy}
+              isDark={isDark}
+              onOpenLog={(id) => {
+                setView('logs');
+                handleSelectLog(id);
+              }}
+              onNavigate={navigate}
+            />
+          ) : view === 'ingest' ? (
+            <OcrIntakeView
+              projects={projects}
+              workers={workers}
+              aiConfigured={aiConfigured}
+              onLogCreated={(logId, msg) => {
+                refreshWorkspace(logId).then(() => {
+                  setView('logs');
+                  notify('success', msg);
+                });
+              }}
+              onNotify={notify}
+            />
+          ) : view === 'assistant' ? (
+            <AssistantView projects={projects} aiConfigured={aiConfigured} />
+          ) : view === 'projects' ? (
+            <ProjectsView
+              projects={projects}
+              milestones={milestones}
+              currency={policy.currency}
+              onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
+              onNotify={notify}
+            />
+          ) : view === 'costs' ? (
+            <CostsView
+              projects={projects}
+              costCodes={costCodes}
+              budgets={budgets}
+              expenses={expenses}
+              policy={policy}
+              onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
+              onNotify={notify}
+            />
+          ) : view === 'operations' ? (
+            <OperationsView
+              projects={projects}
+              safetyRecords={safetyRecords}
+              equipment={equipment}
+              materials={materials}
+              onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
+              onNotify={notify}
+            />
+          ) : view === 'governance' ? (
+            <GovernanceView
+              events={auditEvents}
+              exportHistory={exportHistory}
+              templates={templates}
+              roles={roles}
+              activeRole={activeRole}
+              onChangeRole={handleRoleChange}
+            />
+          ) : view === 'codes' ? (
+            <div className="space-y-5">
+              <form
+                onSubmit={handleSaveCostCode}
+                className="grid grid-cols-1 gap-3 rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-5 sm:grid-cols-12 sm:items-end"
+              >
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Code</label>
+                  <input value={ccCode} onChange={(e) => setCcCode(e.target.value)} placeholder="09-600" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Description</label>
+                  <input value={ccDesc} onChange={(e) => setCcDesc(e.target.value)} placeholder="Flooring" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-xs text-[var(--cd-text)]" />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Phase</label>
+                  <input value={ccPhase} onChange={(e) => setCcPhase(e.target.value)} placeholder="Finishes" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-xs text-[var(--cd-text)]" />
+                </div>
+                <div className="sm:col-span-2">
+                  <button type="submit" className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-[#c8a96b] px-3 py-1.5 text-xs font-semibold text-[#030509] hover:bg-[#d9be85]">
+                    <Plus className="h-3.5 w-3.5" /> Add Code
+                  </button>
+                </div>
+              </form>
+              <div className="overflow-hidden rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)]">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--cd-border)] bg-[var(--cd-surface-subtle)] text-[11px] text-[var(--cd-text-muted)]">
+                    <tr>
+                      <th className="px-5 py-3">Cost Code</th>
+                      <th className="px-4 py-3">Description</th>
+                      <th className="px-4 py-3">Phase</th>
+                      <th className="px-5 py-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--cd-border)]">
+                    {costCodes.map((cc) => (
+                      <tr key={cc.code} className="hover:bg-[var(--cd-surface-subtle)]">
+                        <td className="px-5 py-2.5 font-mono font-semibold text-[var(--cd-accent)]">{cc.code}</td>
+                        <td className="px-4 py-2.5 text-[var(--cd-text)]">{cc.description}</td>
+                        <td className="px-4 py-2.5 text-[var(--cd-text-secondary)]">{cc.phase || '—'}</td>
+                        <td className="px-5 py-2.5 text-emerald-600 dark:text-emerald-400">
+                          {cc.active ? 'Active' : 'Inactive'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : view === 'workforce' ? (
+            <div className="space-y-5">
+              <form
+                onSubmit={handleSaveWorker}
+                className="grid grid-cols-1 gap-3 rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-5 sm:grid-cols-12 sm:items-end"
+              >
+                <div className="sm:col-span-12">
+                  <p className="text-xs text-[var(--cd-text-muted)]">
+                    Hourly pay rates are intentionally blank by default. Enter verified company rates only if you want labour cost calculations enabled.
+                  </p>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Employee ID</label>
+                  <input value={wkId} onChange={(e) => setWkId(e.target.value)} placeholder="E006" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Full Name</label>
+                  <input value={wkName} onChange={(e) => setWkName(e.target.value)} placeholder="Worker name" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-xs text-[var(--cd-text)]" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Classification</label>
+                  <input value={wkClass} onChange={(e) => setWkClass(e.target.value)} placeholder="Ironworker" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-xs text-[var(--cd-text)]" />
+                </div>
+                <div className="sm:col-span-1">
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Shift</label>
+                  <select value={wkShift} onChange={(e) => setWkShift(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1.5 text-xs text-[var(--cd-text)]">
+                    <option value="Day">Day</option>
+                    <option value="Swing">Swing</option>
+                    <option value="Night">Night</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Rate ({policy.currency}/h)</label>
+                  <input type="number" step="0.5" min="0" value={wkRate} onChange={(e) => setWkRate(e.target.value)} placeholder="Optional" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
+                </div>
+                <div className="sm:col-span-2">
+                  <button type="submit" className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-[#c8a96b] px-3 py-1.5 text-xs font-semibold text-[#030509] hover:bg-[#d9be85]">
+                    <Plus className="h-3.5 w-3.5" /> Save Worker
+                  </button>
+                </div>
+              </form>
+              <div className="overflow-hidden rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)]">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[var(--cd-border)] bg-[var(--cd-surface-subtle)] text-[11px] text-[var(--cd-text-muted)]">
+                      <tr>
+                        <th className="px-5 py-3">ID</th>
+                        <th className="px-4 py-3">Name</th>
+                        <th className="px-4 py-3">Classification</th>
+                        <th className="px-4 py-3">Shift</th>
+                        <th className="px-4 py-3">Availability</th>
+                        <th className="px-5 py-3 text-right">Hourly Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--cd-border)]">
+                      {workers.map((w) => (
+                        <tr key={w.employee_id} className="hover:bg-[var(--cd-surface-subtle)]">
+                          <td className="px-5 py-2.5 font-mono font-semibold text-[var(--cd-accent)]">{w.employee_id}</td>
+                          <td className="px-4 py-2.5 font-medium text-[var(--cd-text)]">{w.name}</td>
+                          <td className="px-4 py-2.5 text-[var(--cd-text-secondary)]">{w.classification || '—'}</td>
+                          <td className="px-4 py-2.5 text-[var(--cd-text-secondary)]">{w.shift || 'Day'}</td>
+                          <td className="px-4 py-2.5 capitalize text-[var(--cd-text-secondary)]">{(w.availability || 'assigned').replace('_', ' ')}</td>
+                          <td className="px-5 py-2.5 text-right font-mono tabular-nums text-[var(--cd-text-secondary)]">
+                            {w.default_rate !== null && w.default_rate !== undefined
+                              ? `${w.default_rate.toFixed(2)}`
+                              : 'Not set'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Daily Logs Workspace */
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              <aside className="space-y-2.5 lg:col-span-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-semibold text-[var(--cd-text-muted)]">
+                    Site Logs ({logs.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setView('ingest')}
+                    className="text-xs font-medium text-[var(--cd-accent)] hover:underline"
+                  >
+                    Upload OCR
+                  </button>
+                </div>
                 {logs.map((log) => {
                   const active = log.log_id === selectedLogId;
                   const issueCount = log.validation_issues?.length ?? 0;
@@ -478,1024 +860,439 @@ export default function App() {
                       onClick={() => handleSelectLog(log.log_id)}
                       className={`w-full rounded-xl border p-3.5 text-left transition ${
                         active
-                          ? 'border-[#c8a96b] bg-[#0d1526] shadow-lg shadow-black/30'
-                          : 'border-[#252f3d] bg-[#080f1d] hover:border-[#3a4759]'
+                          ? 'border-[var(--cd-accent)] bg-[var(--cd-accent-bg)]'
+                          : 'border-[var(--cd-border)] bg-[var(--cd-surface)] hover:border-[var(--cd-text-muted)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] text-[#c8a96b]">
-                          {log.project_id}
-                        </span>
-                        <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
-                            STATUS_STYLE[log.status] || STATUS_STYLE.draft
-                          }`}
-                        >
-                          {log.status}
-                        </span>
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono font-medium text-[var(--cd-accent)]">{log.project_id}</span>
+                        <span className="capitalize text-[var(--cd-text-muted)]">{log.status}</span>
                       </div>
-                      <p className="mt-1 truncate text-sm font-medium text-[#f4f3ef]">
+                      <p className="mt-1 truncate text-sm font-medium text-[var(--cd-text)]">
                         {log.project_name}
                       </p>
-                      <div className="mt-2 flex items-center justify-between text-[11px] text-[#929cab]">
+                      <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] tabular-nums text-[var(--cd-text-muted)]">
                         <span>{log.log_date}</span>
-                        <span className="font-mono text-[#d9e0e8]">
-                          {log.total_crew_hours.toFixed(1)}h · {log.entries.length} crew
-                        </span>
+                        <span>{log.total_crew_hours.toFixed(1)}h · {log.entries.length} crew</span>
                       </div>
                       {issueCount > 0 && (
-                        <div className="mt-2 flex items-center gap-1 text-[11px] text-amber-300">
-                          <AlertTriangle className="h-3 w-3" />
-                          {issueCount} validation issue{issueCount > 1 ? 's' : ''}
-                        </div>
+                        <p className="mt-1.5 text-[11px] font-medium text-amber-600 dark:text-amber-300">
+                          {issueCount} validation warning(s)
+                        </p>
                       )}
                     </button>
                   );
                 })}
-              </div>
+              </aside>
 
-              <button
-                type="button"
-                onClick={() => setView('ingest')}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#315d91]/70 bg-[#080f1d] px-4 py-3 text-xs font-medium text-[#b7d3f2] transition hover:border-[#c8a96b]/60 hover:text-[#f4f3ef]"
-              >
-                <ScanText className="h-4 w-4 text-[#c8a96b]" />
-                Ingest Paper / OCR Text
-              </button>
-            </aside>
-
-            {/* Active Log Workspace */}
-            <section className="space-y-5 lg:col-span-9">
-              {!selectedLog ? (
-                <div className="rounded-xl border border-[#252f3d] bg-[#080f1d] p-10 text-center">
-                  <p className="text-sm text-[#aab7c8]">Select or create a daily log to begin.</p>
-                </div>
-              ) : (
-                <>
-                  {/* Header Card */}
-                  <div className="rounded-xl border border-[#252f3d] bg-[#080f1d] p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#252f3d] pb-4">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-mono text-xs text-[#c8a96b]">
-                            {selectedLog.project_id}
-                          </span>
-                          <span className="text-[#252f3d]">·</span>
-                          <span className="font-mono text-xs text-[#929cab]">
-                            Log #{selectedLog.log_id}
-                          </span>
-                          <span
-                            className={`rounded border px-2 py-0.5 font-mono text-[10px] uppercase ${
-                              STATUS_STYLE[selectedLog.status] || STATUS_STYLE.draft
-                            }`}
-                          >
-                            {selectedLog.status}
-                          </span>
-                          <span className="rounded border border-[#252f3d] bg-[#0d1526] px-2 py-0.5 font-mono text-[10px] text-[#929cab]">
-                            source: {selectedLog.source}
-                          </span>
-                        </div>
-                        <h2 className="mt-1.5 text-xl font-semibold text-[#f4f3ef]">
-                          {selectedLog.project_name}
-                        </h2>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-4 rounded-lg border border-[#252f3d] bg-[#030509]/70 px-4 py-2.5 text-right">
-                        <div>
-                          <p className="font-mono text-[10px] uppercase text-[#929cab]">Regular</p>
-                          <p className="font-mono text-base font-semibold text-[#f4f3ef]">
-                            {totalReg.toFixed(1)}h
-                          </p>
-                        </div>
-                        <div>
-                          <p className="font-mono text-[10px] uppercase text-[#929cab]">OT</p>
-                          <p className="font-mono text-base font-semibold text-[#c8a96b]">
-                            {totalOt.toFixed(1)}h
-                          </p>
-                        </div>
-                        <div>
-                          <p className="font-mono text-[10px] uppercase text-[#929cab]">Total</p>
-                          <p className="font-mono text-base font-semibold text-[#d9e0e8]">
-                            {selectedLog.total_crew_hours.toFixed(1)}h
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Metadata Grid */}
-                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-4">
-                      <div>
-                        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#929cab]">
-                          Log Date
-                        </label>
-                        <input
-                          type="date"
-                          value={selectedLog.log_date}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setSelectedLog({ ...selectedLog, log_date: val });
-                          }}
-                          onBlur={(e) =>
-                            api
-                              .updateLog(selectedLog.log_id, { log_date: e.target.value })
-                              .then((res) => syncLogState(res.log, res.issues))
-                          }
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#929cab]">
-                          Superintendent
-                        </label>
-                        <input
-                          type="text"
-                          value={selectedLog.superintendent}
-                          onChange={(e) =>
-                            setSelectedLog({ ...selectedLog, superintendent: e.target.value })
-                          }
-                          onBlur={(e) => handleMetaBlur('superintendent', e.target.value)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#929cab]">
-                          Weather
-                        </label>
-                        <input
-                          type="text"
-                          value={selectedLog.weather}
-                          onChange={(e) =>
-                            setSelectedLog({ ...selectedLog, weather: e.target.value })
-                          }
-                          onBlur={(e) => handleMetaBlur('weather', e.target.value)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#929cab]">
-                          Temp
-                        </label>
-                        <input
-                          type="text"
-                          value={selectedLog.temperature ?? ''}
-                          placeholder="e.g. 62F"
-                          onChange={(e) =>
-                            setSelectedLog({ ...selectedLog, temperature: e.target.value })
-                          }
-                          onBlur={(e) => handleMetaBlur('temperature', e.target.value)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Site Notes */}
-                    <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-                      <div>
-                        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#929cab]">
-                          Work Performed
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={selectedLog.work_performed}
-                          onChange={(e) =>
-                            setSelectedLog({ ...selectedLog, work_performed: e.target.value })
-                          }
-                          onBlur={(e) => handleMetaBlur('work_performed', e.target.value)}
-                          className="w-full resize-none rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-2 text-xs text-[#d9e0e8] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#929cab]">
-                          Delays / Issues
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={selectedLog.delays}
-                          onChange={(e) =>
-                            setSelectedLog({ ...selectedLog, delays: e.target.value })
-                          }
-                          onBlur={(e) => handleMetaBlur('delays', e.target.value)}
-                          className="w-full resize-none rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-2 text-xs text-[#d9e0e8] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#929cab]">
-                          Safety Notes
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={selectedLog.safety_notes}
-                          onChange={(e) =>
-                            setSelectedLog({ ...selectedLog, safety_notes: e.target.value })
-                          }
-                          onBlur={(e) => handleMetaBlur('safety_notes', e.target.value)}
-                          className="w-full resize-none rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-2 text-xs text-[#d9e0e8] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                    </div>
+              <section className="space-y-5 lg:col-span-9">
+                {!selectedLog ? (
+                  <div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-sm text-[var(--cd-text-muted)]">
+                    Select or create a daily log to begin.
                   </div>
+                ) : (
+                  <>
+                    <div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--cd-border)] pb-4">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--cd-text-muted)]">
+                            <span className="font-mono text-[var(--cd-accent)]">{selectedLog.project_id}</span>
+                            <span>·</span>
+                            <span className="font-mono">Log #{selectedLog.log_id}</span>
+                            <span>·</span>
+                            <span className="capitalize text-[var(--cd-text)]">{selectedLog.status}</span>
+                            <span>·</span>
+                            <span>Source: {selectedLog.source}</span>
+                          </div>
+                          <h2 className="mt-1 text-xl font-semibold text-[var(--cd-text)]">
+                            {selectedLog.project_name}
+                          </h2>
+                        </div>
 
-                  {/* Validation Banner */}
-                  {issues.length > 0 ? (
-                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-100">
-                      <div className="flex items-center gap-2 font-semibold text-amber-300">
-                        <AlertTriangle className="h-4 w-4" />
-                        Validation Warnings ({issues.length}) — Cost codes mandatory before payroll export
+                        <div className="flex gap-5 text-right font-mono tabular-nums">
+                          <div>
+                            <p className="text-[10px] text-[var(--cd-text-muted)]">Regular</p>
+                            <p className="text-base font-semibold text-[var(--cd-text)]">{totalReg.toFixed(1)}h</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-[var(--cd-text-muted)]">OT</p>
+                            <p className="text-base font-semibold text-[var(--cd-accent)]">{totalOt.toFixed(1)}h</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-[var(--cd-text-muted)]">DT</p>
+                            <p className="text-base font-semibold text-[var(--cd-text)]">{totalDt.toFixed(1)}h</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-[var(--cd-text-muted)]">Total</p>
+                            <p className="text-base font-semibold text-[var(--cd-text)]">{selectedLog.total_crew_hours.toFixed(1)}h</p>
+                          </div>
+                        </div>
                       </div>
-                      <ul className="mt-1.5 list-inside list-disc space-y-0.5 text-amber-100/85">
-                        {issues.map((issue, idx) => (
-                          <li key={idx}>{issue}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
-                      <span className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                        All {selectedLog.entries.length} time entries pass payroll &amp; cost-code validation.
-                      </span>
-                      <span className="font-mono text-[11px] text-emerald-300/80">
-                        Ready for same-day export
-                      </span>
-                    </div>
-                  )}
 
-                  {/* Time Entries Table */}
-                  <div className="overflow-hidden rounded-xl border border-[#252f3d] bg-[#080f1d]">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#252f3d] px-5 py-3.5">
-                      <h3 className="text-sm font-semibold text-[#f4f3ef]">
-                        Crew Time Entries ({selectedLog.entries.length})
-                      </h3>
-                      <span className="text-[11px] text-[#929cab]">
-                        Edit cost codes or hours inline to resolve validation warnings
-                      </span>
+                      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Date</label>
+                          <input
+                            type="date"
+                            value={selectedLog.log_date}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, log_date: e.target.value })}
+                            onBlur={(e) => api.updateLog(selectedLog.log_id, { log_date: e.target.value }).then((r) => syncLogState(r.log, r.issues))}
+                            className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2.5 py-1.5 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Superintendent</label>
+                          <input
+                            value={selectedLog.superintendent}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, superintendent: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('superintendent', e.target.value)}
+                            className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2.5 py-1.5 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Weather</label>
+                          <input
+                            value={selectedLog.weather}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, weather: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('weather', e.target.value)}
+                            className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2.5 py-1.5 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Temperature</label>
+                          <input
+                            value={selectedLog.temperature ?? ''}
+                            placeholder="62F"
+                            onChange={(e) => setSelectedLog({ ...selectedLog, temperature: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('temperature', e.target.value)}
+                            className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2.5 py-1.5 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Work Performed</label>
+                          <textarea
+                            rows={2}
+                            value={selectedLog.work_performed}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, work_performed: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('work_performed', e.target.value)}
+                            className="w-full resize-none rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-2 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Delays / Issues</label>
+                          <textarea
+                            rows={2}
+                            value={selectedLog.delays}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, delays: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('delays', e.target.value)}
+                            className="w-full resize-none rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-2 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Safety Notes</label>
+                          <textarea
+                            rows={2}
+                            value={selectedLog.safety_notes}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, safety_notes: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('safety_notes', e.target.value)}
+                            className="w-full resize-none rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-2 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Equipment Used</label>
+                          <input
+                            value={selectedLog.equipment}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, equipment: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('equipment', e.target.value)}
+                            placeholder="Crane, lift, pump..."
+                            className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Materials Received</label>
+                          <input
+                            value={selectedLog.materials_received}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, materials_received: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('materials_received', e.target.value)}
+                            placeholder="Deliveries..."
+                            className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Site Visitors</label>
+                          <input
+                            value={selectedLog.visitors}
+                            onChange={(e) => setSelectedLog({ ...selectedLog, visitors: e.target.value })}
+                            onBlur={(e) => handleMetaBlur('visitors', e.target.value)}
+                            placeholder="Inspectors, architect..."
+                            className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-xs text-[var(--cd-text)]"
+                          />
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-[#252f3d] bg-[#0d1526]/70 font-mono text-[10px] uppercase tracking-wider text-[#aab7c8]">
-                            <th className="px-4 py-2.5">Worker</th>
-                            <th className="px-4 py-2.5">Role</th>
-                            <th className="px-4 py-2.5">Cost Code</th>
-                            <th className="px-3 py-2.5 text-right">Reg</th>
-                            <th className="px-3 py-2.5 text-right">OT</th>
-                            <th className="px-3 py-2.5 text-right">DT</th>
-                            <th className="px-3 py-2.5 text-right">Total</th>
-                            <th className="px-4 py-2.5">Approved By</th>
-                            <th className="px-3 py-2.5 text-right">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#252f3d]/70">
-                          {selectedLog.entries.length === 0 ? (
+                    {issues.length > 0 ? (
+                      <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-100">
+                        <div className="flex items-center gap-2 font-semibold">
+                          <AlertTriangle className="h-4 w-4 text-amber-500" />
+                          {issues.length} validation warning(s)
+                        </div>
+                        <ul className="mt-1 list-inside list-disc space-y-0.5">
+                          {issues.map((issue, idx) => <li key={idx}>{issue}</li>)}
+                        </ul>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-200">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                        All {selectedLog.entries.length} entries pass payroll and cost-code validation.
+                      </div>
+                    )}
+
+                    {/* Time Entries Table */}
+                    <div className="overflow-hidden rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)]">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-[var(--cd-border)] bg-[var(--cd-surface-subtle)] text-[11px] text-[var(--cd-text-muted)]">
                             <tr>
-                              <td
-                                colSpan={9}
-                                className="px-4 py-8 text-center text-xs text-[#929cab]"
-                              >
-                                No time entries yet. Add a crew member below.
-                              </td>
+                              <th className="px-4 py-2.5">Worker</th>
+                              <th className="px-3 py-2.5">Cost Code</th>
+                              <th className="px-2 py-2.5 text-right">Reg</th>
+                              <th className="px-2 py-2.5 text-right">OT</th>
+                              <th className="px-2 py-2.5 text-right">DT</th>
+                              <th className="px-3 py-2.5 text-right">Total</th>
+                              <th className="px-3 py-2.5">Review</th>
+                              <th className="px-3 py-2.5 text-right">Action</th>
                             </tr>
-                          ) : (
-                            selectedLog.entries.map((entry) => (
-                              <tr
-                                key={entry.entry_id}
-                                className="transition hover:bg-[#0d1526]/50"
-                              >
-                                <td className="px-4 py-2.5">
-                                  <div className="font-medium text-[#f4f3ef]">
-                                    {entry.employee_name}
-                                  </div>
-                                  <div className="font-mono text-[10px] text-[#929cab]">
-                                    {entry.employee_id}
-                                  </div>
-                                </td>
-                                <td className="px-4 py-2.5 text-[#aab7c8]">
-                                  {entry.classification || '—'}
-                                </td>
-                                <td className="px-4 py-2.5">
-                                  <select
-                                    value={entry.cost_code}
-                                    onChange={(e) =>
-                                      handleUpdateEntry(entry.entry_id, {
-                                        cost_code: e.target.value,
-                                      })
-                                    }
-                                    className={`rounded-md border bg-[#030509] px-2 py-1 font-mono text-[11px] focus:border-[#c8a96b] focus:outline-none ${
-                                      entry.cost_code
-                                        ? 'border-[#252f3d] text-[#d9e0e8]'
-                                        : 'border-amber-500/70 text-amber-300'
-                                    }`}
-                                  >
-                                    <option value="">-- Select --</option>
-                                    {costCodes.map((cc) => (
-                                      <option key={cc.code} value={cc.code}>
-                                        {cc.code} — {cc.description}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </td>
-                                <td className="px-3 py-2.5 text-right">
-                                  <input
-                                    type="number"
-                                    step="0.5"
-                                    min="0"
-                                    max="24"
-                                    value={entry.hours_regular}
-                                    onChange={(e) =>
-                                      handleUpdateEntry(entry.entry_id, {
-                                        hours_regular: Number(e.target.value),
-                                      })
-                                    }
-                                    className="w-16 rounded-md border border-[#252f3d] bg-[#030509] px-2 py-1 text-right font-mono text-[11px] text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 text-right">
-                                  <input
-                                    type="number"
-                                    step="0.5"
-                                    min="0"
-                                    max="16"
-                                    value={entry.hours_ot}
-                                    onChange={(e) =>
-                                      handleUpdateEntry(entry.entry_id, {
-                                        hours_ot: Number(e.target.value),
-                                      })
-                                    }
-                                    className="w-16 rounded-md border border-[#252f3d] bg-[#030509] px-2 py-1 text-right font-mono text-[11px] text-[#c8a96b] focus:border-[#c8a96b] focus:outline-none"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 text-right">
-                                  <input
-                                    type="number"
-                                    step="0.5"
-                                    min="0"
-                                    max="16"
-                                    value={entry.hours_dt}
-                                    onChange={(e) =>
-                                      handleUpdateEntry(entry.entry_id, {
-                                        hours_dt: Number(e.target.value),
-                                      })
-                                    }
-                                    className="w-16 rounded-md border border-[#252f3d] bg-[#030509] px-2 py-1 text-right font-mono text-[11px] text-[#d9e0e8] focus:border-[#c8a96b] focus:outline-none"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 text-right font-mono font-semibold text-[#f4f3ef]">
-                                  {entry.total_hours.toFixed(1)}h
-                                </td>
-                                <td className="px-4 py-2.5 text-[#aab7c8]">
-                                  {entry.approved_by || '—'}
-                                </td>
-                                <td className="px-3 py-2.5 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteEntry(entry.entry_id)}
-                                    className="rounded p-1 text-[#929cab] transition hover:bg-red-500/15 hover:text-red-300"
-                                    aria-label={`Remove ${entry.employee_name}`}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--cd-border)]">
+                            {selectedLog.entries.length === 0 ? (
+                              <tr>
+                                <td colSpan={8} className="px-4 py-8 text-center text-[var(--cd-text-muted)]">
+                                  No time entries recorded yet. Add a crew member below.
                                 </td>
                               </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
+                            ) : (
+                              selectedLog.entries.map((entry) => (
+                                <tr key={entry.entry_id} className="hover:bg-[var(--cd-surface-subtle)]">
+                                  <td className="px-4 py-2.5">
+                                    <div className="font-medium text-[var(--cd-text)]">{entry.employee_name}</div>
+                                    <div className="font-mono text-[10px] text-[var(--cd-text-muted)]">
+                                      {entry.employee_id} · {entry.classification || 'Unassigned'}
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-2.5">
+                                    <select
+                                      value={entry.cost_code}
+                                      onChange={(e) => handleUpdateEntry(entry.entry_id, { cost_code: e.target.value })}
+                                      className={`rounded border bg-[var(--cd-bg)] px-2 py-1 font-mono text-[11px] ${
+                                        entry.cost_code ? 'border-[var(--cd-border)] text-[var(--cd-text)]' : 'border-amber-500 text-amber-500'
+                                      }`}
+                                    >
+                                      <option value="">Select code</option>
+                                      {costCodes.map((cc) => (
+                                        <option key={cc.code} value={cc.code}>
+                                          {cc.code} — {cc.description}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </td>
+                                  <td className="px-2 py-2.5 text-right">
+                                    <input
+                                      type="number"
+                                      step="0.5"
+                                      min="0"
+                                      max="24"
+                                      value={entry.hours_regular}
+                                      onChange={(e) => handleUpdateEntry(entry.entry_id, { hours_regular: Number(e.target.value) })}
+                                      className="w-16 rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-1.5 py-1 text-right font-mono text-[11px] tabular-nums text-[var(--cd-text)]"
+                                    />
+                                  </td>
+                                  <td className="px-2 py-2.5 text-right">
+                                    <input
+                                      type="number"
+                                      step="0.5"
+                                      min="0"
+                                      max="16"
+                                      value={entry.hours_ot}
+                                      onChange={(e) => handleUpdateEntry(entry.entry_id, { hours_ot: Number(e.target.value) })}
+                                      className="w-16 rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-1.5 py-1 text-right font-mono text-[11px] tabular-nums text-[var(--cd-accent)]"
+                                    />
+                                  </td>
+                                  <td className="px-2 py-2.5 text-right">
+                                    <input
+                                      type="number"
+                                      step="0.5"
+                                      min="0"
+                                      max="16"
+                                      value={entry.hours_dt}
+                                      onChange={(e) => handleUpdateEntry(entry.entry_id, { hours_dt: Number(e.target.value) })}
+                                      className="w-16 rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-1.5 py-1 text-right font-mono text-[11px] tabular-nums text-[var(--cd-text)]"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[var(--cd-text)]">
+                                    {entry.total_hours.toFixed(1)}h
+                                  </td>
+                                  <td className="px-3 py-2.5 text-[11px] text-[var(--cd-text-muted)]">
+                                    {entry.review_flagged
+                                      ? 'Flagged'
+                                      : entry.confidence !== null && entry.confidence !== undefined
+                                        ? `${Math.round(entry.confidence * 100)}% conf`
+                                        : entry.approved_by || 'Pending'}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteEntry(entry.entry_id)}
+                                      className="p-1 text-[var(--cd-text-muted)] hover:text-red-500"
+                                      aria-label={`Remove ${entry.employee_name}`}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <form
+                        onSubmit={handleAddEntry}
+                        className="grid grid-cols-2 gap-2.5 border-t border-[var(--cd-border)] bg-[var(--cd-surface-subtle)] p-4 sm:grid-cols-12 sm:items-end"
+                      >
+                        <div className="col-span-2 sm:col-span-3">
+                          <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Worker</label>
+                          <select value={newEmpId} onChange={(e) => setNewEmpId(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 text-xs text-[var(--cd-text)]">
+                            {workers.map((w) => <option key={w.employee_id} value={w.employee_id}>{w.employee_id} · {w.name}</option>)}
+                          </select>
+                        </div>
+                        <div className="col-span-2 sm:col-span-3">
+                          <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Cost Code</label>
+                          <select value={newCostCode} onChange={(e) => setNewCostCode(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 font-mono text-xs text-[var(--cd-text)]">
+                            {costCodes.map((cc) => <option key={cc.code} value={cc.code}>{cc.code} — {cc.description}</option>)}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-1">
+                          <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Reg</label>
+                          <input type="number" step="0.5" min="0" value={newReg} onChange={(e) => setNewReg(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
+                        </div>
+                        <div className="sm:col-span-1">
+                          <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">OT</label>
+                          <input type="number" step="0.5" min="0" value={newOt} onChange={(e) => setNewOt(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
+                        </div>
+                        <div className="sm:col-span-1">
+                          <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">DT</label>
+                          <input type="number" step="0.5" min="0" value={newDt} onChange={(e) => setNewDt(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 font-mono text-xs text-[var(--cd-text)]" />
+                        </div>
+                        <div className="sm:col-span-1">
+                          <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Type</label>
+                          <select value={newPayType} onChange={(e) => setNewPayType(e.target.value as PayType)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-1.5 py-1.5 text-xs text-[var(--cd-text)]">
+                            <option value="regular">reg</option>
+                            <option value="overtime">ot</option>
+                            <option value="doubletime">dt</option>
+                            <option value="prevailing">prev</option>
+                            <option value="travel">trv</option>
+                          </select>
+                        </div>
+                        <div className="col-span-2 sm:col-span-2">
+                          <button type="submit" className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--cd-accent)] bg-[var(--cd-accent-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--cd-text)]">
+                            <Plus className="h-3.5 w-3.5" /> Add Entry
+                          </button>
+                        </div>
+                        <div className="col-span-2 sm:col-span-12">
+                          <input value={newNotes} onChange={(e) => setNewNotes(e.target.value)} placeholder="Optional task or area note" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-3 py-1.5 text-xs text-[var(--cd-text)]" />
+                        </div>
+                      </form>
                     </div>
 
-                    {/* Add Time Entry Form */}
-                    <form
-                      onSubmit={handleAddEntry}
-                      className="grid grid-cols-1 gap-2.5 border-t border-[#252f3d] bg-[#0d1526]/40 p-4 sm:grid-cols-12 sm:items-end"
-                    >
-                      <div className="sm:col-span-3">
-                        <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                          Worker
-                        </label>
-                        <select
-                          value={newEmpId}
-                          onChange={(e) => setNewEmpId(e.target.value)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-2.5 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        >
-                          {workers.map((w) => (
-                            <option key={w.employee_id} value={w.employee_id}>
-                              {w.employee_id} · {w.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                          Cost Code
-                        </label>
-                        <select
-                          value={newCostCode}
-                          onChange={(e) => setNewCostCode(e.target.value)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-2.5 py-1.5 font-mono text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        >
-                          {costCodes.map((cc) => (
-                            <option key={cc.code} value={cc.code}>
-                              {cc.code} — {cc.description}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-1">
-                        <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                          Reg
-                        </label>
+                    {/* Action Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-4">
+                      <div className="flex items-center gap-2 text-xs">
+                        <label className="text-[var(--cd-text-muted)]">Approve as:</label>
                         <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={newReg}
-                          onChange={(e) => setNewReg(e.target.value)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-2 py-1.5 font-mono text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
+                          value={approverName}
+                          onChange={(e) => setApproverName(e.target.value)}
+                          className="w-44 rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-xs text-[var(--cd-text)]"
                         />
                       </div>
-                      <div className="sm:col-span-1">
-                        <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                          OT
-                        </label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={newOt}
-                          onChange={(e) => setNewOt(e.target.value)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-2 py-1.5 font-mono text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                      <div className="sm:col-span-1">
-                        <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                          DT
-                        </label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={newDt}
-                          onChange={(e) => setNewDt(e.target.value)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-2 py-1.5 font-mono text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                      <div className="sm:col-span-1">
-                        <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                          Pay
-                        </label>
-                        <select
-                          value={newPayType}
-                          onChange={(e) => setNewPayType(e.target.value as PayType)}
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-1.5 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                        >
-                          <option value="regular">reg</option>
-                          <option value="overtime">ot</option>
-                          <option value="doubletime">dt</option>
-                          <option value="prevailing">prev</option>
-                          <option value="travel">trv</option>
-                        </select>
-                      </div>
-                      <div className="sm:col-span-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
-                          type="submit"
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#c8a96b]/60 bg-[#c8a96b]/15 px-3 py-1.5 text-xs font-semibold text-[#f4f3ef] transition hover:bg-[#c8a96b]/25"
+                          type="button"
+                          onClick={handleValidate}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cd-border)] px-3.5 py-2 text-xs font-medium text-[var(--cd-text-secondary)] hover:text-[var(--cd-text)]"
                         >
-                          <Plus className="h-3.5 w-3.5 text-[#c8a96b]" />
-                          Add Entry
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Validate
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleApprove}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-200"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" /> Approve Log
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenExport}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#c8a96b] px-4 py-2 text-xs font-semibold text-[#030509] hover:bg-[#d9be85]"
+                        >
+                          <Download className="h-3.5 w-3.5" /> Export Bundle
                         </button>
                       </div>
-                      <div className="sm:col-span-12">
-                        <input
-                          type="text"
-                          value={newNotes}
-                          onChange={(e) => setNewNotes(e.target.value)}
-                          placeholder="Optional entry note (area, task, or equipment)"
-                          className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#d9e0e8] placeholder:text-[#929cab]/60 focus:border-[#c8a96b] focus:outline-none"
-                        />
-                      </div>
-                    </form>
-                  </div>
-
-                  {/* Workflow Actions Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#252f3d] bg-[#080f1d] p-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="font-mono text-[10px] uppercase tracking-wider text-[#929cab]">
-                        Approve as:
-                      </label>
-                      <input
-                        type="text"
-                        value={approverName}
-                        onChange={(e) => setApproverName(e.target.value)}
-                        className="w-44 rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                      />
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={handleValidate}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#252f3d] bg-[#0d1526] px-3.5 py-2 text-xs font-medium text-[#d9e0e8] transition hover:border-[#315d91]"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5 text-[#315d91]" />
-                        Validate
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleApprove}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                        Approve Log
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleOpenExport}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#c8a96b] px-4 py-2 text-xs font-semibold text-[#030509] transition hover:bg-[#d9be85]"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Export Same-Day Bundle
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </section>
-          </div>
-        ) : view === 'ingest' ? (
-          /* Paper / OCR Ingest View */
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <div className="space-y-4 rounded-xl border border-[#252f3d] bg-[#080f1d] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#c8a96b]">
-                    Paper → Digital Bridge
-                  </p>
-                  <h2 className="mt-0.5 text-lg font-semibold text-[#f4f3ef]">
-                    Paste OCR / Paper Daily Log Text
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await api.getSamplePaper();
-                    setRawPaperText(res.raw_text);
-                    setIngestProjectId('PRJ-2026-014');
-                    setIngestProjectName('Downtown Commercial Tower');
-                    setIngestDate('2026-12-26');
-                  }}
-                  className="rounded-lg border border-[#252f3d] bg-[#0d1526] px-3 py-1.5 text-xs text-[#d9e0e8] transition hover:border-[#c8a96b]/60"
-                >
-                  Load Sample Log
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Project ID
-                  </label>
-                  <input
-                    type="text"
-                    value={ingestProjectId}
-                    onChange={(e) => setIngestProjectId(e.target.value)}
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 font-mono text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Project Name
-                  </label>
-                  <input
-                    type="text"
-                    value={ingestProjectName}
-                    onChange={(e) => setIngestProjectName(e.target.value)}
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                  Fallback Date (if not detected in text)
-                </label>
-                <input
-                  type="date"
-                  value={ingestDate}
-                  onChange={(e) => setIngestDate(e.target.value)}
-                  className="rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                  Raw Paper / OCR Text
-                </label>
-                <textarea
-                  rows={14}
-                  value={rawPaperText}
-                  onChange={(e) => setRawPaperText(e.target.value)}
-                  placeholder="Paste handwritten/printed daily site log text..."
-                  className="w-full rounded-lg border border-[#252f3d] bg-[#030509] p-3.5 font-mono text-xs leading-relaxed text-[#d9e0e8] focus:border-[#c8a96b] focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={handleIngestPaper}
-                disabled={ingesting || !rawPaperText.trim()}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#c8a96b] px-4 py-2.5 text-xs font-semibold text-[#030509] transition hover:bg-[#d9be85] disabled:opacity-60"
-              >
-                <ScanText className="h-4 w-4" />
-                {ingesting ? 'Extracting & Creating Log...' : 'Ingest Paper Log & Validate'}
-              </button>
+                  </>
+                )}
+              </section>
             </div>
-
-            {/* Live Structured Extraction Preview */}
-            <div className="space-y-4 rounded-xl border border-[#252f3d] bg-[#080f1d] p-5">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#aab7c8]">
-                  Live Heuristic Parser Preview
-                </p>
-                <h2 className="mt-0.5 text-lg font-semibold text-[#f4f3ef]">
-                  Extracted Fields
-                </h2>
-              </div>
-
-              {!liveOcrPreview ? (
-                <p className="text-xs text-[#929cab]">
-                  Paste daily log text on the left to inspect parsed fields and crew rows.
-                </p>
-              ) : (
-                <div className="space-y-4 text-xs">
-                  <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#252f3d] bg-[#030509] p-3.5">
-                    <div>
-                      <span className="block font-mono text-[10px] uppercase text-[#929cab]">
-                        Detected Date
-                      </span>
-                      <span className="text-[#f4f3ef]">{liveOcrPreview.date || '—'}</span>
-                    </div>
-                    <div>
-                      <span className="block font-mono text-[10px] uppercase text-[#929cab]">
-                        Weather / Temp
-                      </span>
-                      <span className="text-[#f4f3ef]">
-                        {liveOcrPreview.weather || '—'} {liveOcrPreview.temperature || ''}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-mono text-[10px] uppercase text-[#929cab]">
-                        Superintendent
-                      </span>
-                      <span className="text-[#f4f3ef]">{liveOcrPreview.superintendent || '—'}</span>
-                    </div>
-                    <div>
-                      <span className="block font-mono text-[10px] uppercase text-[#929cab]">
-                        Detected Project
-                      </span>
-                      <span className="text-[#f4f3ef]">{liveOcrPreview.project || '—'}</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 rounded-lg border border-[#252f3d] bg-[#030509] p-3.5">
-                    <div>
-                      <span className="block font-mono text-[10px] uppercase text-[#929cab]">
-                        Work Performed
-                      </span>
-                      <p className="mt-0.5 text-[#d9e0e8]">
-                        {liveOcrPreview.work_performed || '(none detected)'}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="block font-mono text-[10px] uppercase text-[#929cab]">
-                        Delays
-                      </span>
-                      <p className="mt-0.5 text-[#d9e0e8]">
-                        {liveOcrPreview.delays || '(none detected)'}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="block font-mono text-[10px] uppercase text-[#929cab]">
-                        Safety Notes
-                      </span>
-                      <p className="mt-0.5 text-[#d9e0e8]">
-                        {liveOcrPreview.safety_notes || '(none detected)'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#aab7c8]">
-                      Matched Crew Hours ({liveOcrPreview.entries.length})
-                    </p>
-                    <div className="overflow-hidden rounded-lg border border-[#252f3d]">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-[#0d1526] font-mono text-[10px] uppercase text-[#aab7c8]">
-                          <tr>
-                            <th className="px-3 py-2">Worker</th>
-                            <th className="px-3 py-2">Cost Code</th>
-                            <th className="px-3 py-2 text-right">Reg</th>
-                            <th className="px-3 py-2 text-right">OT</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#252f3d]/70 bg-[#030509]">
-                          {liveOcrPreview.entries.map((ent, idx) => (
-                            <tr key={idx}>
-                              <td className="px-3 py-2 text-[#f4f3ef]">{ent.name}</td>
-                              <td className="px-3 py-2 font-mono text-[#c8a96b]">
-                                {ent.cost_code || <span className="text-amber-400">missing</span>}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono text-[#d9e0e8]">
-                                {ent.hours_regular.toFixed(1)}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono text-[#c8a96b]">
-                                {ent.hours_ot.toFixed(1)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : view === 'codes' ? (
-          /* Cost Codes View */
-          <div className="space-y-5">
-            <div className="rounded-xl border border-[#252f3d] bg-[#080f1d] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#c8a96b]">
-                    CSI-Inspired Reference Set
-                  </p>
-                  <h2 className="mt-0.5 text-lg font-semibold text-[#f4f3ef]">
-                    Cost Codes ({costCodes.length})
-                  </h2>
-                </div>
-              </div>
-
-              <form
-                onSubmit={handleAddCostCode}
-                className="mt-4 grid grid-cols-1 gap-3 border-t border-[#252f3d] pt-4 sm:grid-cols-12 sm:items-end"
-              >
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Code
-                  </label>
-                  <input
-                    type="text"
-                    value={ccCode}
-                    onChange={(e) => setCcCode(e.target.value)}
-                    placeholder="e.g. 09-600"
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 font-mono text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-5">
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    value={ccDesc}
-                    onChange={(e) => setCcDesc(e.target.value)}
-                    placeholder="e.g. Flooring"
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Phase (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={ccPhase}
-                    onChange={(e) => setCcPhase(e.target.value)}
-                    placeholder="e.g. Finishes"
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <button
-                    type="submit"
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#c8a96b] px-3 py-1.5 text-xs font-semibold text-[#030509] transition hover:bg-[#d9be85]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Code
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            <div className="overflow-hidden rounded-xl border border-[#252f3d] bg-[#080f1d]">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#252f3d] bg-[#0d1526] font-mono text-[10px] uppercase tracking-wider text-[#aab7c8]">
-                  <tr>
-                    <th className="px-5 py-3">Cost Code</th>
-                    <th className="px-5 py-3">Description</th>
-                    <th className="px-5 py-3">Phase</th>
-                    <th className="px-5 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#252f3d]/70">
-                  {costCodes.map((cc) => (
-                    <tr key={cc.code} className="hover:bg-[#0d1526]/40">
-                      <td className="px-5 py-2.5 font-mono font-semibold text-[#c8a96b]">
-                        {cc.code}
-                      </td>
-                      <td className="px-5 py-2.5 text-[#f4f3ef]">{cc.description}</td>
-                      <td className="px-5 py-2.5 text-[#929cab]">{cc.phase || '—'}</td>
-                      <td className="px-5 py-2.5">
-                        <span className="font-mono text-[10px] uppercase text-emerald-300">
-                          {cc.active ? 'active' : 'inactive'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : (
-          /* Workers View */
-          <div className="space-y-5">
-            <div className="rounded-xl border border-[#252f3d] bg-[#080f1d] p-5">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#c8a96b]">
-                  Known Field Roster
-                </p>
-                <h2 className="mt-0.5 text-lg font-semibold text-[#f4f3ef]">
-                  Crew Workers ({workers.length})
-                </h2>
-              </div>
-
-              <form
-                onSubmit={handleAddWorker}
-                className="mt-4 grid grid-cols-1 gap-3 border-t border-[#252f3d] pt-4 sm:grid-cols-12 sm:items-end"
-              >
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Employee ID
-                  </label>
-                  <input
-                    type="text"
-                    value={wkId}
-                    onChange={(e) => setWkId(e.target.value)}
-                    placeholder="E006"
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 font-mono text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-5">
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Full Name
-                  </label>
-                  <input
-                    type="text"
-                    value={wkName}
-                    onChange={(e) => setWkName(e.target.value)}
-                    placeholder="Alex Morgan"
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Classification
-                  </label>
-                  <input
-                    type="text"
-                    value={wkClass}
-                    onChange={(e) => setWkClass(e.target.value)}
-                    placeholder="Ironworker"
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-1.5 text-xs text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <button
-                    type="submit"
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#c8a96b] px-3 py-1.5 text-xs font-semibold text-[#030509] transition hover:bg-[#d9be85]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Worker
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            <div className="overflow-hidden rounded-xl border border-[#252f3d] bg-[#080f1d]">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#252f3d] bg-[#0d1526] font-mono text-[10px] uppercase tracking-wider text-[#aab7c8]">
-                  <tr>
-                    <th className="px-5 py-3">Employee ID</th>
-                    <th className="px-5 py-3">Name</th>
-                    <th className="px-5 py-3">Classification</th>
-                    <th className="px-5 py-3">Union</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#252f3d]/70">
-                  {workers.map((w) => (
-                    <tr key={w.employee_id} className="hover:bg-[#0d1526]/40">
-                      <td className="px-5 py-2.5 font-mono font-semibold text-[#c8a96b]">
-                        {w.employee_id}
-                      </td>
-                      <td className="px-5 py-2.5 text-[#f4f3ef]">{w.name}</td>
-                      <td className="px-5 py-2.5 text-[#d9e0e8]">{w.classification || '—'}</td>
-                      <td className="px-5 py-2.5 text-[#929cab]">{w.union || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
 
       {/* New Blank Log Modal */}
       {showNewLogModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#030509]/80 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
           <form
             onSubmit={handleCreateBlankLog}
-            className="w-full max-w-md space-y-4 rounded-xl border border-[#252f3d] bg-[#080f1d] p-6 shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-6 shadow-2xl"
           >
-            <div className="flex items-center gap-2 text-[#c8a96b]">
-              <FilePlus2 className="h-4 w-4" />
-              <h2 className="text-base font-semibold text-[#f4f3ef]">Create Daily Site Log</h2>
+            <div className="flex items-center gap-2">
+              <FilePlus2 className="h-4 w-4 text-[var(--cd-accent)]" />
+              <h2 className="text-base font-semibold text-[var(--cd-text)]">Create Daily Site Log</h2>
             </div>
-
             <div className="space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                  Project ID
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={blankProjectId}
-                  onChange={(e) => setBlankProjectId(e.target.value)}
-                  className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-2 font-mono text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                />
+                <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Project ID</label>
+                <input required value={blankProjectId} onChange={(e) => setBlankProjectId(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-2 font-mono text-[var(--cd-text)]" />
               </div>
               <div>
-                <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                  Project Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Westside Clinic Expansion"
-                  value={blankProjectName}
-                  onChange={(e) => setBlankProjectName(e.target.value)}
-                  className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-2 text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                />
+                <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Project Name</label>
+                <input required value={blankProjectName} onChange={(e) => setBlankProjectName(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-2 text-[var(--cd-text)]" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Date
-                  </label>
-                  <input
-                    type="date"
-                    value={blankDate}
-                    onChange={(e) => setBlankDate(e.target.value)}
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-2 text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Date</label>
+                  <input type="date" value={blankDate} onChange={(e) => setBlankDate(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-2 text-[var(--cd-text)]" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                    Weather
-                  </label>
-                  <input
-                    type="text"
-                    value={blankWeather}
-                    onChange={(e) => setBlankWeather(e.target.value)}
-                    className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-2 text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                  />
+                  <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Weather</label>
+                  <input value={blankWeather} onChange={(e) => setBlankWeather(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-2 text-[var(--cd-text)]" />
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-mono text-[10px] uppercase text-[#929cab]">
-                  Superintendent
-                </label>
-                <input
-                  type="text"
-                  value={blankSuper}
-                  onChange={(e) => setBlankSuper(e.target.value)}
-                  className="w-full rounded-lg border border-[#252f3d] bg-[#030509] px-3 py-2 text-[#f4f3ef] focus:border-[#c8a96b] focus:outline-none"
-                />
+                <label className="mb-1 block text-[11px] text-[var(--cd-text-muted)]">Superintendent</label>
+                <input value={blankSuper} onChange={(e) => setBlankSuper(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-2 text-[var(--cd-text)]" />
               </div>
             </div>
-
             <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowNewLogModal(false)}
-                className="rounded-lg border border-[#252f3d] px-4 py-2 text-xs text-[#aab7c8] hover:text-[#f4f3ef]"
-              >
+              <button type="button" onClick={() => setShowNewLogModal(false)} className="rounded-lg border border-[var(--cd-border)] px-4 py-2 text-xs text-[var(--cd-text-secondary)]">
                 Cancel
               </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#c8a96b] px-4 py-2 text-xs font-semibold text-[#030509] hover:bg-[#d9be85]"
-              >
+              <button type="submit" className="rounded-lg bg-[#c8a96b] px-4 py-2 text-xs font-semibold text-[#030509] hover:bg-[#d9be85]">
                 Create Log
               </button>
             </div>
@@ -1503,12 +1300,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Export Bundle Modal */}
+      {/* Export Modal */}
       {exportBundle && selectedLog && (
         <ExportPanel
           logId={selectedLog.log_id}
           bundle={exportBundle}
           issues={exportIssues}
+          templates={templates}
           onClose={() => setExportBundle(null)}
           onMarkExported={handleMarkExported}
           exporting={exporting}
