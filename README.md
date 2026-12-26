@@ -23,7 +23,6 @@
     <img src="https://img.shields.io/github/stars/Vedrathod21/sitelog-bridge?style=for-the-badge&logo=github&color=00F5FF&label=STARS" alt="GitHub stars" />
     <img src="https://img.shields.io/github/forks/Vedrathod21/sitelog-bridge?style=for-the-badge&logo=github&color=9D4EDD&label=FORKS" alt="GitHub forks" />
     <img src="https://img.shields.io/github/issues/Vedrathod21/sitelog-bridge?style=for-the-badge&logo=github&color=FF4D9D&label=ISSUES" alt="Open issues" />
-    <img src="https://img.shields.io/badge/license-Proprietary--Cloud_Dynasty-00D1B2?style=for-the-badge" alt="Proprietary — Cloud Dynasty" />
   </p>
 
   <p>
@@ -131,7 +130,6 @@ Keep learning. · Think creatively. · Build practically. · Experiment continuo
 | **Audience** | Construction field teams, project managers, payroll &amp; finance teams |
 | **Current Version** | `2.0.0` (API runtime version; `package.json` lists `1.0.0`) |
 | **Status** | Active / In development |
-| **License** | Proprietary — Cloud Dynasty. All rights reserved © 2026. |
 | **Documentation** | [`ROADMAP.md`](./ROADMAP.md) · [`docs/`](./docs) |
 
 ---
@@ -474,7 +472,7 @@ See [`ROADMAP.md`](./ROADMAP.md) for detailed scope notes.
 A full-stack construction daily logging, AI-assisted OCR, workforce/cost tracking, safety/equipment/materials management, and multi-format export platform built under Cloud Dynasty.
 
 **Is this project free or open source?**
-No separate open-source `LICENSE` file exists in this repository. It is currently **Proprietary — Cloud Dynasty. All rights reserved © 2026.** Viewing the repository does not grant permission to copy, redistribute, or commercially exploit original materials without explicit written authorization from the founder.
+This repository is kept open to explore and experiment with. No formal `LICENSE` file has been added yet; third-party npm dependencies remain under their respective open-source licenses.
 
 **How can I install it?**
 Follow the [Installation](#-installation) and [How to Use](#-how-to-use) sections (`npm install`, copy `.env.example` to `.env`, then `npm run dev`).
@@ -515,9 +513,7 @@ Found a bug or have a feature request?
 
 ## 📄 License
 
-**Proprietary — Cloud Dynasty. All rights reserved © 2026.**
-
-No open-source `LICENSE` file currently exists in this repository. Do not assume that this project is open source or grants reuse permissions; no permission is granted to reproduce, redistribute, modify for commercial distribution, or commercially exploit original project materials unless explicitly authorized in writing by **Rathod Ved Manishkumar** (Cloud Dynasty). Third-party npm dependencies remain subject to their respective open-source licenses.
+No `LICENSE` file has been added to this repository yet. The project is kept open for viewing, learning, and experimentation while a license file is decided. Third-party npm dependencies remain subject to their respective open-source licenses.
 
 ---
 
@@ -543,17 +539,6 @@ If this project is useful:
 
 **Rathod Ved Manishkumar**
 Independent technology enthusiast exploring AI, software development, automation, and open-source innovation.
-
-### Ownership &amp; Intellectual Property
-
-Cloud Dynasty is an independent technology vision and personal project initiative founded and developed by **Rathod Ved Manishkumar**.
-
-- **Project Status:** Independent / In Development
-- **Founder &amp; Creator:** Rathod Ved Manishkumar
-- **Business Registration:** Not currently registered as a company.
-- **Trademark Status:** Not currently claimed as a registered trademark.
-
-**© 2026 Cloud Dynasty. All rights reserved.**
 
 - **GitHub:** [https://github.com/Vedrathod21](https://github.com/Vedrathod21)
 - **LinkedIn:** [https://www.linkedin.com/in/ved-rathod-583b6b37a/](https://www.linkedin.com/in/ved-rathod-583b6b37a/)
