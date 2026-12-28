@@ -39,6 +39,8 @@ import type {
 import { mapOcrToDailyLog, simulateOcrFromPaperText } from './ocrBridge.ts';
 import { buildExportBundle, buildTemplateCsv, validateForPayroll } from './exportEngine.ts';
 import type { ExportBundle } from './exportEngine.ts';
+import { buildSiteIntelligence } from './intelligenceEngine.ts';
+import type { SiteIntelligenceReport } from './intelligenceEngine.ts';
 
 interface PersistedState {
   schema_version: number;
@@ -419,7 +421,9 @@ export class SiteLogService {
       project_id: string;
       title: string;
       owner?: string;
+      start_date?: string;
       due_date?: string;
+      depends_on?: string[];
       progress_pct?: number;
       status?: ProjectMilestone['status'];
       notes?: string;
@@ -431,7 +435,11 @@ export class SiteLogService {
       project_id: input.project_id.trim(),
       title: input.title.trim(),
       owner: input.owner?.trim() || '',
+      start_date: input.start_date?.trim() || '',
       due_date: input.due_date || '',
+      depends_on: Array.isArray(input.depends_on)
+        ? input.depends_on.map((d) => String(d).trim()).filter(Boolean)
+        : [],
       progress_pct: Math.min(100, Math.max(0, Number(input.progress_pct ?? 0))),
       status: input.status || 'pending',
       notes: input.notes?.trim() || '',
@@ -2014,6 +2022,25 @@ export class SiteLogService {
       }),
       anomalies,
     };
+  }
+
+  getSiteIntelligence(projectId?: string): SiteIntelligenceReport {
+    const projects = projectId
+      ? Array.from(this.projects.values()).filter((p) => p.project_id === projectId)
+      : Array.from(this.projects.values());
+    return buildSiteIntelligence({
+      projects,
+      milestones: this.listMilestones(projectId),
+      logs: this.listLogs(projectId),
+      workers: this.listWorkers(),
+      budgets: this.listBudgets(projectId),
+      expenses: this.listExpenses(projectId),
+      safetyRecords: this.listSafetyRecords(projectId),
+      equipment: this.listEquipment(projectId),
+      materials: this.listMaterials(projectId),
+      anomalies: this.detectAnomalies(projectId),
+      policy: this.payrollPolicy,
+    });
   }
 
   buildGroundedAssistantContext(projectId?: string): string {

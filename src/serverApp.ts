@@ -44,10 +44,48 @@ app.set('trust proxy', 1);
 app.use(express.json({ limit: '16mb' }));
 app.use(cookieParser());
 
+// Global security headers for Node/Express runtime (matches Vercel config)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+  next();
+});
+
+const rateBuckets = new Map<string, number[]>();
+function createRateLimiter(bucketName: string, maxRequests: number, windowMs: number): express.RequestHandler {
+  return (req, res, next) => {
+    const now = Date.now();
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${bucketName}:${clientIp}`;
+    const existing = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (existing.length >= maxRequests) {
+      res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
+      res.status(429).json({
+        error: 'Too many requests. Please wait a moment and try again.',
+        code: 'RATE_LIMITED',
+      });
+      return;
+    }
+    existing.push(now);
+    rateBuckets.set(key, existing);
+    // Bound map growth
+    if (rateBuckets.size > 5000) {
+      const oldestKey = rateBuckets.keys().next().value;
+      if (oldestKey) rateBuckets.delete(oldestKey);
+    }
+    next();
+  };
+}
+
+const aiRateLimit = createRateLimiter('ai', 30, 60_000);
+const sensitiveOpLimit = createRateLimiter('sensitive', 60, 60_000);
+
 const SESSION_COOKIE_OPTIONS = {
   httpOnly: true,
   secure: true,
   sameSite: 'none' as const,
+  partitioned: true,
   path: '/',
 };
 
@@ -55,6 +93,7 @@ const STATE_COOKIE_OPTIONS = {
   httpOnly: true,
   secure: true,
   sameSite: 'none' as const,
+  partitioned: true,
   path: '/auth/callback',
 };
 
@@ -198,6 +237,14 @@ app.get('/api/dashboard', requirePermission('logs:read'), (req, res) => {
   });
 });
 
+// Deterministic Site Intelligence (health scores, combined labor+expense variance, risk signals)
+app.get('/api/intelligence', requirePermission('logs:read'), (req, res) => {
+  const project_id = req.query.project_id ? String(req.query.project_id) : undefined;
+  res.json({
+    intelligence: service.getSiteIntelligence(project_id),
+  });
+});
+
 // Payroll Policy
 app.get('/api/policy', requirePermission('logs:read'), (_req, res) => {
   res.json({ policy: service.getPayrollPolicy() });
@@ -267,7 +314,9 @@ app.post('/api/milestones', requirePermission('projects:write'), (req, res) => {
     project_id: z.string().min(1),
     title: z.string().min(1).max(160),
     owner: z.string().max(80).optional(),
+    start_date: z.string().max(20).optional(),
     due_date: z.string().max(20).optional(),
+    depends_on: z.array(z.string().max(60)).max(20).optional(),
     progress_pct: z.number().min(0).max(100).optional(),
     status: z.enum(['pending', 'in_progress', 'completed', 'delayed']).optional(),
     notes: z.string().max(500).optional(),
@@ -285,7 +334,9 @@ app.patch('/api/milestones/:milestoneId', requirePermission('projects:write'), (
   const schema = z.object({
     title: z.string().min(1).max(160).optional(),
     owner: z.string().max(80).optional(),
+    start_date: z.string().max(20).optional(),
     due_date: z.string().max(20).optional(),
+    depends_on: z.array(z.string().max(60)).max(20).optional(),
     progress_pct: z.number().min(0).max(100).optional(),
     status: z.enum(['pending', 'in_progress', 'completed', 'delayed']).optional(),
     notes: z.string().max(500).optional(),
@@ -506,7 +557,7 @@ app.post('/api/logs', requirePermission('logs:write'), (req, res) => {
   });
 });
 
-app.post('/api/logs/ingest', requirePermission('logs:write'), (req, res) => {
+app.post('/api/logs/ingest', sensitiveOpLimit, requirePermission('logs:write'), (req, res) => {
   const schema = z.object({
     raw_text: z.string().trim().min(1, 'raw_text is required').max(50000),
     project_id: z.string().trim().min(1).max(40).default('PRJ-2026-014'),
@@ -647,7 +698,7 @@ app.get('/api/ocr/documents', requirePermission('logs:read'), (_req, res) => {
   res.json({ documents: service.listOcrDocuments() });
 });
 
-app.post('/api/ocr/extract', requirePermission('logs:write'), async (req, res) => {
+app.post('/api/ocr/extract', aiRateLimit, requirePermission('logs:write'), async (req, res) => {
   try {
     const base64Data = String(req.body?.base64_data ?? '').trim();
     const mimeType = String(req.body?.mime_type ?? '').trim().toLowerCase();
@@ -1209,7 +1260,7 @@ app.post('/api/integrations/:connectorId/disconnect', requirePermission('exports
   res.json({ ok: true });
 });
 
-app.post('/api/integrations/:connectorId/sync/:logId', requirePermission('exports:run'), async (req, res) => {
+app.post('/api/integrations/:connectorId/sync/:logId', sensitiveOpLimit, requirePermission('exports:run'), async (req, res) => {
   const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
   if (sid && !isAllowedRequestOrigin(req.headers.origin)) {
     res.status(403).json({ error: 'Forbidden origin' });
@@ -1454,7 +1505,7 @@ app.patch('/api/materials/:materialId', requirePermission('materials:write'), (r
 });
 
 // Workspace Backup Snapshot (no secrets included)
-app.get('/api/system/backup', requirePermission('settings:write'), (req, res) => {
+app.get('/api/system/backup', sensitiveOpLimit, requirePermission('settings:write'), (req, res) => {
   const snapshot = service.getBackupSnapshot(getActor(req));
   const dateTag = snapshot.exported_at.slice(0, 10);
   setDownloadHeaders(res, 'application/json; charset=utf-8', `sitelog_backup_${dateTag}.json`, 'attachment');
@@ -1470,7 +1521,7 @@ app.get('/api/audit', requirePermission('audit:read'), (_req, res) => {
 });
 
 // AI Construction Site Assistant (strictly grounded in live database records)
-app.post('/api/ai/assistant', requirePermission('ai:use'), async (req, res) => {
+app.post('/api/ai/assistant', aiRateLimit, requirePermission('ai:use'), async (req, res) => {
   try {
     const schema = z.object({
       question: z.string().min(1).max(2000),

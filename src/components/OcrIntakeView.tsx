@@ -364,8 +364,15 @@ export function OcrIntakeView({
                       <button
                         type="button"
                         onClick={async () => {
-                          await removeOfflineMedia(item.id);
-                          await reloadMediaQueue();
+                          try {
+                            await removeOfflineMedia(item.id);
+                            await reloadMediaQueue();
+                          } catch (err) {
+                            onNotify(
+                              'error',
+                              err instanceof Error ? err.message : 'Failed to discard queued upload.',
+                            );
+                          }
                         }}
                         className="rounded p-1 text-[var(--cd-text-muted)] hover:text-red-400"
                         aria-label={`Discard queued upload ${item.filename}`}

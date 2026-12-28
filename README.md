@@ -154,16 +154,17 @@ Construction field and office teams commonly face:
 
 ## ✨ Features
 
-| Feature | Description |
+| **SITELOG BRIDGE** Feature | Description |
 | :--- | :--- |
-| ⚡ **Daily Logs &amp; Workforce Tracking** | Create/edit daily logs with weather, crew hours, overtime/double-time, delays, safety notes, deterministic CSI cost-code suggestions (`costCodeSuggest.ts`), and browser-native Web Speech API dictation (`VoiceInputButton.tsx`). |
-| 🧠 **AI OCR Intake &amp; Site Assistant** | Extract structured entries from photos, PDFs, or pasted text via server-side Gemini (`GEMINI_API_KEY`) or offline heuristic parsing; query live project records via the Site Assistant. Returns HTTP `503` honestly when `GEMINI_API_KEY` is unset. |
-| 📴 **Offline Queues &amp; Log Hydration** | `localStorage` daily-log draft queue (`OfflineSyncBar.tsx` + `offlineQueue.ts`) with idempotent `client_request_id` replay, **IndexedDB** binary photo/PDF queue (`offlineMediaQueue.ts`), and client-cache recovery via `POST /api/logs/hydrate` with auto-refreshed dashboard metrics. |
+| ⚡ **Daily Logs, Workforce &amp; Quick Navigation** | Create/edit daily logs with weather, crew hours, overtime/double-time, delays, safety notes, deterministic CSI cost-code suggestions (`costCodeSuggest.ts`), browser-native Web Speech API dictation (`VoiceInputButton.tsx`), collapsible desktop sidebar, and a keyboard-accessible **`Ctrl/Cmd+K` Command Palette** (`CommandPalette.tsx`). |
+| 🧠 **Site Intelligence &amp; Risk Center** | Deterministic health scoring (`healthy` / `watch` / `at_risk`, 0–100), combined labor + non-labor expense budget variance (counting labor only for workers with configured rates), formula-safe CSV export, and filterable signals explicitly labeled `verified_fact` or `calculated_estimate` (`intelligenceEngine.ts`, `IntelligenceView.tsx`). |
+| 🤖 **AI OCR Intake &amp; Site Assistant** | Extract structured entries from photos, PDFs, or pasted text via server-side Gemini (`GEMINI_API_KEY`) or offline heuristic parsing; query live project records via the Site Assistant. Returns HTTP `503` honestly when `GEMINI_API_KEY` is unset. |
+| 📴 **Offline Queues &amp; Log Hydration** | `localStorage` daily-log draft queue (`OfflineSyncBar.tsx` + `offlineQueue.ts`) with idempotent `client_request_id` replay, **IndexedDB** binary photo/PDF queue (`offlineMediaQueue.ts`), and client-cache recovery via `POST /api/logs/hydrate` with date-filter-preserving dashboard refreshes. |
 | 📤 **Multi-Format Exports &amp; Executive Dossiers** | Preserves **18-column Payroll CSV**, **10-column Job-Cost CSV**, JSON, and Summary TXT. Generates **Excel `.xlsx`** (`exceljs`), escaped printable HTML (`report`), and server-side binary **Word (`.docx`)** &amp; **PDF (`.pdf`)** dossiers (`docx`, `pdfkit`) via fetch-based blob downloads with offline fallback for text/JSON/CSV/HTML. |
 | 🔌 **Payroll &amp; ERP Templates + OAuth 2.0 Connectors** | Downloadable CSV import templates **and** live server-side OAuth 2.0 / REST connector plumbing for **ADP**, **Paychex**, **QuickBooks**, **Sage**, and **Procore** (idempotency keys, HTTPS host allowlisting, approval gating, popup callback). Returns HTTP `503` with exact missing env vars until credentials are supplied. |
-| 🏗️ **Projects, Costs &amp; Site Operations** | Multi-project isolation, milestones, budgets, expenses, safety incidents with inline corrective-action editing, equipment logs, materials tracking, and live Dashboard analytics (`recharts`). |
-| 🛡️ **RBAC, Audit Trail &amp; Safeguards** | 9-role permission matrix enforced via `x-sitelog-role` header (workspace preview mode), export approval gate, atomic temp-file + rename JSON persistence, deterministic demo seeding (`LOG-DEMO-014`), CSV/HTML sanitization, React `ErrorBoundary`, and secret-free workspace backup snapshots. |
-| 🌌 **Cloud Dynasty Dual-Theme Design System** | Eternal Ivory light mode and Celestial Sovereignty dark mode using `Cormorant Garamond`, `Instrument Serif`, `Manrope`, `Space Grotesk`, and `IBM Plex Mono`, an original geometric emblem, and a dedicated Seven Pillars view (`BrandArchitectureView.tsx`). |
+| 🏗️ **Projects, Gantt Milestones, Costs &amp; Operations** | Multi-project isolation, milestones with `start_date`, `due_date`, `depends_on`, and **Gantt timeline bars**, combined labor+expense cost-code variance, safety incidents with inline corrective-action editing, equipment logs, materials tracking, and live Dashboard analytics (`recharts`). |
+| 🛡️ **RBAC, Audit Trail, Rate Limits &amp; Safeguards** | 9-role permission matrix enforced via `x-sitelog-role` header (workspace preview mode), global response headers (`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), partitioned cookies, sliding-window rate limits on AI/OCR/ingest/backup/sync routes, export approval gate, atomic temp-file + rename JSON persistence, CSV/HTML sanitization, React `ErrorBoundary`, and secret-free backup snapshots. |
+| 🌌 **Cloud Dynasty Dual-Theme Design System** | Eternal Ivory light mode and Celestial Sovereignty dark mode using `Cormorant Garamond`, `Instrument Serif`, `Manrope`, `Space Grotesk`, and `IBM Plex Mono`, an original geometric emblem, lazy-loaded secondary views (`React.lazy` + `Suspense`), and a dedicated Seven Pillars view (`BrandArchitectureView.tsx`). |
 
 ---
 
@@ -292,16 +293,18 @@ All endpoints are registered in `src/serverApp.ts` and served on port `3000` via
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Service health check, runtime (`node-server` / `vercel-serverless`), version, AI status, and storage mode |
 | `GET` | `/api/dashboard` | Live metrics with optional `project_id`, `date_from`, and `date_to` filters |
+| `GET` | `/api/intelligence` | Deterministic project health scorecards, combined labor+expense cost-code variance, and basis-labeled signals (`verified_fact` / `calculated_estimate`) |
 | `GET` / `POST` | `/api/logs` | List or create daily logs (supports `client_request_id` idempotent offline replay) |
-| `POST` | `/api/logs/ingest` | Parse pasted paper log text via offline heuristic parser with SHA-256 duplicate detection |
+| `POST` | `/api/logs/ingest` | Parse pasted paper log text via offline heuristic parser with SHA-256 duplicate detection (rate-limited) |
 | `POST` | `/api/logs/hydrate` | Re-hydrate or merge a client-cached daily log snapshot onto the active server/serverless instance |
-| `POST` | `/api/ocr/extract` | Upload a photo or PDF (base64) for Gemini multimodal OCR extraction |
+| `POST` / `PATCH` | `/api/milestones` / `/:id` | Create or update project milestones including `start_date`, `due_date`, `depends_on`, and `status` |
+| `POST` | `/api/ocr/extract` | Upload a photo or PDF (base64) for Gemini multimodal OCR extraction (rate-limited) |
 | `POST` | `/api/logs/:logId/approve` | Approve a daily log for payroll/ERP export |
 | `GET` | `/api/logs/:logId/export/:kind` | Download `payroll`, `jobcost`, `json`, `summary`, `xlsx`, `docx`, `pdf`, or `report` (printable HTML) |
 | `GET` | `/api/integrations` | List ADP, Paychex, QuickBooks, Sage, and Procore connector statuses &amp; missing env vars |
-| `POST` | `/api/integrations/:connectorId/sync/:logId` | Dispatch an approval-gated live API sync (returns HTTP `503` when credentials are unset) |
-| `POST` | `/api/ai/assistant` | Record-grounded Site Assistant (returns HTTP `503` without `GEMINI_API_KEY`) |
-| `GET` | `/api/system/backup` | Export a secret-free JSON snapshot of the workspace store |
+| `POST` | `/api/integrations/:connectorId/sync/:logId` | Dispatch an approval-gated live API sync (rate-limited; returns HTTP `503` when credentials are unset) |
+| `POST` | `/api/ai/assistant` | Record-grounded Site Assistant (rate-limited; returns HTTP `503` without `GEMINI_API_KEY`) |
+| `GET` | `/api/system/backup` | Export a secret-free JSON snapshot of the workspace store (rate-limited) |
 
 *Example requests:*
 
@@ -335,10 +338,10 @@ SITELOG BRIDGE follows a **modular layered client-server TypeScript architecture
 
 | Layer | Responsibility | Actual Files |
 | :--- | :--- | :--- |
-| **Input Layer** | Receives user forms, voice dictation, offline queues, uploaded photos/PDFs, and REST calls with Zod validation &amp; RBAC middleware. | `src/App.tsx`, `src/components/OcrIntakeView.tsx`, `src/components/VoiceInputButton.tsx`, `src/lib/offlineQueue.ts`, `src/lib/offlineMediaQueue.ts`, `src/lib/api.ts`, `src/serverApp.ts` |
+| **Input Layer** | Receives user forms, `Ctrl/Cmd+K` commands, voice dictation, offline queues, uploaded photos/PDFs, and rate-limited REST calls with Zod validation &amp; RBAC middleware. | `src/App.tsx`, `src/components/CommandPalette.tsx`, `src/components/OcrIntakeView.tsx`, `src/components/VoiceInputButton.tsx`, `src/lib/offlineQueue.ts`, `src/lib/offlineMediaQueue.ts`, `src/lib/api.ts`, `src/serverApp.ts` |
 | **Processing Layer** | Runs offline heuristic text parsing, server-side Gemini multimodal extraction, SHA-256 duplicate checks, and cost-code keyword matching. | `src/lib/ocrBridge.ts`, `src/lib/aiService.ts`, `src/lib/costCodeSuggest.ts` |
-| **Logic Layer** | Enforces domain models, hundredths-hour &amp; integer-cent math, 9-role RBAC rules, audit trail, anomaly checks, hydration merge, and atomic JSON persistence. | `src/lib/models.ts`, `src/lib/service.ts`, `src/lib/oauthHelpers.ts` |
-| **Output Layer** | Renders dual-theme analytics UI, generates CSV/JSON/TXT/XLSX/HTML/DOCX/PDF exports, and dispatches OAuth 2.0 ERP/payroll sync payloads. | `src/lib/exportEngine.ts`, `src/lib/excelExport.ts`, `src/lib/dossierExport.ts`, `src/lib/integrations.ts`, `src/components/ExportPanel.tsx` |
+| **Logic Layer** | Enforces domain models, hundredths-hour &amp; integer-cent math, deterministic risk/health scoring &amp; combined budget variance, 9-role RBAC rules, audit trail, hydration merge, and atomic JSON persistence. | `src/lib/models.ts`, `src/lib/intelligenceEngine.ts`, `src/lib/service.ts`, `src/lib/oauthHelpers.ts` |
+| **Output Layer** | Renders lazy-loaded dual-theme analytics, Intelligence &amp; Gantt views, generates CSV/JSON/TXT/XLSX/HTML/DOCX/PDF exports, and dispatches OAuth 2.0 ERP/payroll sync payloads. | `src/components/IntelligenceView.tsx`, `src/components/ProjectsCostsView.tsx`, `src/lib/exportEngine.ts`, `src/lib/excelExport.ts`, `src/lib/dossierExport.ts`, `src/lib/integrations.ts`, `src/components/ExportPanel.tsx` |
 
 ### System Workflow
 
@@ -379,10 +382,12 @@ sitelog-bridge/
 │   │   ├── AssistantView.tsx
 │   │   ├── BrandArchitectureView.tsx
 │   │   ├── CloudDynastyEmblem.tsx
+│   │   ├── CommandPalette.tsx
 │   │   ├── DashboardView.tsx
 │   │   ├── ErrorBoundary.tsx
 │   │   ├── ExportPanel.tsx
 │   │   ├── GovernanceView.tsx
+│   │   ├── IntelligenceView.tsx
 │   │   ├── OcrIntakeView.tsx
 │   │   ├── OfflineSyncBar.tsx
 │   │   ├── OperationsView.tsx
@@ -396,6 +401,7 @@ sitelog-bridge/
 │   │   ├── excelExport.ts
 │   │   ├── exportEngine.ts
 │   │   ├── integrations.ts
+│   │   ├── intelligenceEngine.ts
 │   │   ├── models.ts
 │   │   ├── oauthHelpers.ts
 │   │   ├── ocrBridge.ts
@@ -428,10 +434,10 @@ Only verified checks executed directly in this workspace are reported below; no 
 
 | Experiment / Check | Environment | Metric | Result |
 | :--- | :--- | :--- | :--- |
-| Regression &amp; Enterprise Suite (`npx tsx scripts/verify_sitelog.ts`) | Node.js `v22.24.0` | Decimal math, null rates, OCR parsing, validation, 18/10-col CSV contracts, CSV/HTML escaping, XLSX/DOCX/PDF magic headers, SHA-256 duplicate check, OCR edit history, RBAC, export gate, hydration cache, backup snapshot, `client_request_id` replay, date filters, connector `503` guard | **PASS** (exit code `0`) |
+| Regression &amp; Enterprise Suite (`npx tsx scripts/verify_sitelog.ts`) | Node.js `v22.24.0` | Decimal math, null rates, OCR parsing, validation, 18/10-col CSV contracts, CSV/HTML escaping, XLSX/DOCX/PDF magic headers, SHA-256 duplicate check, OCR edit history, RBAC, security headers, milestone `start_date`/`depends_on` round-trip, `/api/intelligence` health &amp; combined labor+expense variance, export gate, hydration cache, backup snapshot, `client_request_id` replay, date filters, connector `503` guard | **PASS** (exit code `0`) |
 | TypeScript Static Check (`npm run lint`) | TypeScript `^5.7.2` (`tsc --noEmit`) | Type &amp; import errors | **0 errors** |
-| Production &amp; Serverless Build (`npm run build`) | Vite `^6.0.5` + `scripts/build_api.mjs` | Frontend bundle + `.vercel/output` Build Output API v3 artifact (with lazy export/AI chunks) | **Build succeeded** |
-| Live Endpoint Smoke Check (`curl` on port `3000`) | Local Express + Vite server | `/api/health`, `/api/logs/LOG-DEMO-014`, `/api/logs/LOG-DEMO-014/export/preview` | **HTTP 200** |
+| Production Build &amp; Code Splitting (`npm run build`) | Vite `^6.0.5` + `scripts/build_api.mjs` | Main entry JS bundle vs. previous single-bundle build | **`770K` → `690K`** (`dist/assets/`); split lazy chunks: `AssistantView` `5.6K`, `IntelligenceView` `13K`, `BrandArchitectureView` `16K`, `GovernanceView` `16K`, `OperationsView` `16K`, `OcrIntakeView` `23K`, `ProjectsCostsView` `25K` |
+| Live Endpoint &amp; Header Smoke Check (`curl` on port `3000`) | Local Express + Vite server | `/api/health` (with `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), `/api/intelligence`, `/api/logs`, `/` | **HTTP 200** |
 
 *Reproducibility:* Run `npm run lint`, `npm run build`, and `npx tsx scripts/verify_sitelog.ts` after `npm install` on Node.js 22. Throughput/load benchmarks are not yet measured and remain planned.
 
@@ -452,6 +458,8 @@ Only verified checks executed directly in this workspace are reported below; no 
 See [`ROADMAP.md`](./ROADMAP.md) for detailed scope notes.
 
 - [x] Full-stack TypeScript platform preserving 18-col Payroll CSV, 10-col Job-Cost CSV, JSON, TXT, 16 CSI cost codes, and `PRJ-2026-014` (`LOG-DEMO-014`)
+- [x] Site Intelligence &amp; Risk Center (`GET /api/intelligence`), combined labor+expense budget variance, Gantt milestone timeline (`start_date` / `depends_on`), `Ctrl/Cmd+K` Command Palette, collapsible sidebar, and lazy-loaded view chunks
+- [x] Express response protection headers, partitioned cookies, sliding-window rate limits, and caught inline async UI error handling
 - [x] Offline `localStorage` daily-log draft queue (`client_request_id` replay), IndexedDB binary photo/PDF queue, and `POST /api/logs/hydrate` cold-start recovery
 - [x] Standalone binary Word (`.docx`), PDF (`.pdf`), and Excel (`.xlsx`) export generators with fetch-based blob downloads
 - [x] Live OAuth 2.0 / REST API connector plumbing &amp; CSV templates for ADP, Paychex, QuickBooks, Sage, and Procore

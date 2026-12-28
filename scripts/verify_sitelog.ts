@@ -33,6 +33,7 @@ import {
 } from '../src/lib/integrations.ts';
 import { SiteLogService } from '../src/lib/service.ts';
 import { suggestCostCodes } from '../src/lib/costCodeSuggest.ts';
+import { buildSiteIntelligence } from '../src/lib/intelligenceEngine.ts';
 import {
   api,
   clearRememberedLogs,
@@ -550,6 +551,168 @@ async function run() {
       const coldApproveJson = (await coldApproveRes.json()) as { log: { status: string; log_id: string } };
       assert.equal(coldApproveJson.log.log_id, coldApproveId);
       assert.equal(coldApproveJson.log.status, 'approved');
+
+      // Security response headers on Express API responses
+      const healthRes = await origLiveFetch(`${baseUrl}/api/health`);
+      assert.equal(healthRes.status, 200);
+      assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(healthRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+      assert.ok((healthRes.headers.get('permissions-policy') || '').includes('camera=()'));
+
+      // Milestone start_date & depends_on round-trip persistence
+      const m1Res = await origLiveFetch(`${baseUrl}/api/milestones`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-sitelog-role': 'project_manager',
+          'x-sitelog-actor': 'PM Tester',
+        },
+        body: JSON.stringify({
+          project_id: 'PRJ-2026-014',
+          title: 'Foundation Sign-off',
+          start_date: '2026-12-01',
+          due_date: '2026-12-05',
+          owner: 'R. Alvarez',
+        }),
+      });
+      assert.equal(m1Res.status, 201, 'Milestone creation must succeed for project_manager');
+      const m1Json = (await m1Res.json()) as { milestone: { milestone_id: string; start_date?: string } };
+      assert.equal(m1Json.milestone.start_date, '2026-12-01');
+
+      const m2Res = await origLiveFetch(`${baseUrl}/api/milestones`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-sitelog-role': 'project_manager',
+          'x-sitelog-actor': 'PM Tester',
+        },
+        body: JSON.stringify({
+          project_id: 'PRJ-2026-014',
+          title: 'Level 1 Slab Pour',
+          start_date: '2026-12-06',
+          due_date: '2026-12-10',
+          depends_on: [m1Json.milestone.milestone_id],
+          status: 'in_progress',
+        }),
+      });
+      assert.equal(m2Res.status, 201);
+      const m2Json = (await m2Res.json()) as {
+        milestone: { milestone_id: string; start_date?: string; depends_on?: string[] };
+      };
+      assert.deepEqual(m2Json.milestone.depends_on, [m1Json.milestone.milestone_id]);
+
+      const m2PatchRes = await origLiveFetch(`${baseUrl}/api/milestones/${m2Json.milestone.milestone_id}`, {
+        method: 'PATCH',
+        headers: {
+          'content-type': 'application/json',
+          'x-sitelog-role': 'project_manager',
+          'x-sitelog-actor': 'PM Tester',
+        },
+        body: JSON.stringify({ start_date: '2026-12-07', status: 'delayed' }),
+      });
+      assert.equal(m2PatchRes.status, 200);
+      const m2PatchJson = (await m2PatchRes.json()) as {
+        milestone: { start_date?: string; status: string; depends_on?: string[] };
+      };
+      assert.equal(m2PatchJson.milestone.start_date, '2026-12-07');
+      assert.equal(m2PatchJson.milestone.status, 'delayed');
+      assert.deepEqual(m2PatchJson.milestone.depends_on, [m1Json.milestone.milestone_id]);
+
+      // GET /api/intelligence is readable by viewer (logs:read), returns valid health & signals, no secrets
+      const intelRes = await origLiveFetch(`${baseUrl}/api/intelligence?project_id=PRJ-2026-014`, {
+        headers: { 'x-sitelog-role': 'viewer', 'x-sitelog-actor': 'Read Only Viewer' },
+      });
+      assert.equal(intelRes.status, 200, 'Viewer with logs:read may read /api/intelligence');
+      const intelRaw = await intelRes.text();
+      assert.ok(!intelRaw.includes('GEMINI_API_KEY'), 'Intelligence payload must never leak secrets');
+      const intelJson = JSON.parse(intelRaw) as {
+        intelligence: {
+          project_health: Array<{
+            project_id: string;
+            health_score: number;
+            health: string;
+            delayed_milestones: number;
+            overdue_milestones: number;
+            labor_cost_cents: number | null;
+          }>;
+          signals: Array<{ basis: string }>;
+          cost_code_variance: Array<{ cost_code: string; labor_cost_cents: number | null }>;
+        };
+      };
+      const prjHealth = intelJson.intelligence.project_health.find((p) => p.project_id === 'PRJ-2026-014');
+      assert.ok(prjHealth, 'Intelligence must include PRJ-2026-014 health scorecard');
+      assert.ok(prjHealth.health_score >= 0 && prjHealth.health_score <= 100);
+      assert.ok(['healthy', 'watch', 'at_risk'].includes(prjHealth.health));
+      assert.equal(prjHealth.delayed_milestones, 1, 'Health scorecard must count delayed milestone');
+      assert.ok(prjHealth.overdue_milestones >= 1, 'Health scorecard must flag overdue milestone');
+      assert.equal(prjHealth.labor_cost_cents, null, 'Labor cost must remain null when worker rates are unset');
+      assert.ok(
+        intelJson.intelligence.signals.every((s) => s.basis === 'verified_fact' || s.basis === 'calculated_estimate'),
+        'Every intelligence signal must label its basis',
+      );
+      assert.ok(
+        intelJson.intelligence.signals.length > 0,
+        'Intelligence must emit actionable signals for delayed/overdue milestone',
+      );
+
+      // Direct unit check: combined labor + expense budget variance with configured worker rate
+      const rateWorker = { ...DEFAULT_WORKERS[0], default_rate: 50 };
+      const varReport = buildSiteIntelligence({
+        projects: svc.listProjects().filter((p) => p.project_id === 'PRJ-2026-014'),
+        milestones: [],
+        logs: [
+          {
+            ...demoLog,
+            entries: [
+              createTimeEntry({
+                employee_id: rateWorker.employee_id,
+                employee_name: rateWorker.name,
+                cost_code: '03-300',
+                hours_regular: 8,
+                hours_ot: 2,
+                hours_dt: 0,
+              }),
+            ],
+          },
+        ],
+        workers: [rateWorker],
+        budgets: [
+          {
+            budget_id: 'BUD-T1',
+            project_id: 'PRJ-2026-014',
+            cost_code: '03-300',
+            budget_cents: 100000, // $1,000.00
+            planned_hours: 12,
+          },
+        ],
+        expenses: [
+          {
+            expense_id: 'EXP-T1',
+            project_id: 'PRJ-2026-014',
+            cost_code: '03-300',
+            category: 'material',
+            vendor: 'ReadyMix Co',
+            description: 'Concrete pour',
+            amount_cents: 30000, // $300.00
+            incurred_date: '2026-12-26',
+            created_at: '2026-12-26T12:00:00Z',
+          },
+        ],
+        safetyRecords: [],
+        equipment: [],
+        materials: [],
+        anomalies: [],
+        policy: DEFAULT_PAYROLL_POLICY,
+        referenceDate: '2026-12-28',
+      });
+      const vRow = varReport.cost_code_variance.find((r) => r.cost_code === '03-300');
+      assert.ok(vRow, 'Variance row for 03-300 must be produced');
+      // Labor: 8*50 + 2*50*1.5 = $550 (55000 cents); Expense: $300 (30000 cents); Actual: $850 (85000 cents); Variance: +$150 (15000 cents)
+      assert.equal(vRow.labor_cost_cents, 55000);
+      assert.equal(vRow.expense_cents, 30000);
+      assert.equal(vRow.actual_cost_cents, 85000);
+      assert.equal(vRow.variance_cents, 15000);
+      assert.equal(vRow.utilization_pct, 85);
     } finally {
       globalThis.fetch = origLiveFetch;
       if (origLiveWindow === undefined) {

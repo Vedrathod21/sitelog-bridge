@@ -193,7 +193,9 @@ export interface ProjectMilestone {
   project_id: string;
   title: string;
   owner: string;
+  start_date?: string;
   due_date: string;
+  depends_on?: string[];
   progress_pct: number;
   status: 'pending' | 'in_progress' | 'completed' | 'delayed';
   notes: string;

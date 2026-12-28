@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type { EquipmentItem, MaterialRecord, Project, SafetyRecord } from '../lib/models.ts';
@@ -45,6 +45,14 @@ export function OperationsView({
   const [mSupplier, setMSupplier] = useState('');
   const [mUnit, setMUnit] = useState('cy');
   const [mQty, setMQty] = useState('');
+
+  useEffect(() => {
+    if (projects.length === 0) return;
+    const valid = new Set(projects.map((p) => p.project_id));
+    if (!valid.has(sProj)) setSProj(projects[0].project_id);
+    if (!valid.has(eProj)) setEProj(projects[0].project_id);
+    if (!valid.has(mProj)) setMProj(projects[0].project_id);
+  }, [projects, sProj, eProj, mProj]);
 
   const q = search.trim().toLowerCase();
 
@@ -247,12 +255,14 @@ export function OperationsView({
                     <select
                       value={r.status}
                       onChange={async (e) => {
-                        await api.updateSafety(
-                          r.record_id,
-                          e.target.value as SafetyRecord['status'],
-                          r.corrective_action,
-                        );
-                        await onRefresh();
+                        const nextStatus = e.target.value as SafetyRecord['status'];
+                        try {
+                          await api.updateSafety(r.record_id, nextStatus, r.corrective_action);
+                          await onRefresh();
+                          onNotify('success', `Safety record marked ${nextStatus.replace('_', ' ')}.`);
+                        } catch (err) {
+                          onNotify('error', err instanceof Error ? err.message : 'Failed to update safety status.');
+                        }
                       }}
                       className="rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 text-[11px] text-[var(--cd-text)]"
                     >
@@ -267,9 +277,13 @@ export function OperationsView({
                     onBlur={async (e) => {
                       const nextAction = e.target.value.trim();
                       if (nextAction === r.corrective_action) return;
-                      await api.updateSafety(r.record_id, r.status, nextAction);
-                      await onRefresh();
-                      onNotify('success', 'Corrective action saved.');
+                      try {
+                        await api.updateSafety(r.record_id, r.status, nextAction);
+                        await onRefresh();
+                        onNotify('success', 'Corrective action saved.');
+                      } catch (err) {
+                        onNotify('error', err instanceof Error ? err.message : 'Failed to save corrective action.');
+                      }
                     }}
                     className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-3 py-1.5 text-[11px] text-[var(--cd-text-secondary)] focus:border-[var(--cd-accent)] focus:outline-none"
                   />
@@ -394,8 +408,13 @@ export function OperationsView({
                           onBlur={async (e) => {
                             const val = Number(e.target.value);
                             if (!Number.isFinite(val) || val < 0 || val === m.quantity_used) return;
-                            await api.updateMaterial(m.material_id, { quantity_used: val });
-                            await onRefresh();
+                            try {
+                              await api.updateMaterial(m.material_id, { quantity_used: val });
+                              await onRefresh();
+                              onNotify('success', 'Material usage updated.');
+                            } catch (err) {
+                              onNotify('error', err instanceof Error ? err.message : 'Failed to update material usage.');
+                            }
                           }}
                           className="w-16 rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[var(--cd-text)]"
                         />
@@ -403,8 +422,14 @@ export function OperationsView({
                       <select
                         value={m.status}
                         onChange={async (e) => {
-                          await api.updateMaterial(m.material_id, { status: e.target.value as MaterialRecord['status'] });
-                          await onRefresh();
+                          const nextStatus = e.target.value as MaterialRecord['status'];
+                          try {
+                            await api.updateMaterial(m.material_id, { status: nextStatus });
+                            await onRefresh();
+                            onNotify('success', 'Material status updated.');
+                          } catch (err) {
+                            onNotify('error', err instanceof Error ? err.message : 'Failed to update material status.');
+                          }
                         }}
                         className="rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 text-[11px] text-[var(--cd-text)]"
                       >

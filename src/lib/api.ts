@@ -23,6 +23,7 @@ import type {
   Worker,
 } from './models.ts';
 import type { DashboardMetrics } from './service.ts';
+import type { SiteIntelligenceReport } from './intelligenceEngine.ts';
 import type { ExportBundle } from './exportEngine.ts';
 
 export interface DailyLogWithIssues extends DailyLog {
@@ -562,6 +563,10 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<{ metrics: DashboardMetrics; payroll_policy: PayrollPolicy }>(`/api/dashboard${suffix}`);
   },
+  getIntelligence: (projectId?: string) => {
+    const suffix = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    return request<{ intelligence: SiteIntelligenceReport }>(`/api/intelligence${suffix}`);
+  },
 
   updatePolicy: (patch: Partial<PayrollPolicy>) =>
     request<{ policy: PayrollPolicy }>('/api/policy', { method: 'PATCH', body: JSON.stringify(patch) }),
@@ -584,7 +589,9 @@ export const api = {
     project_id: string;
     title: string;
     owner?: string;
+    start_date?: string;
     due_date?: string;
+    depends_on?: string[];
     progress_pct?: number;
     status?: ProjectMilestone['status'];
     notes?: string;

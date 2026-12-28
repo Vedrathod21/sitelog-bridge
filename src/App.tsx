@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   BarChart3,
   Briefcase,
@@ -13,8 +14,11 @@ import {
   Menu,
   MessageSquareText,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   ScanText,
+  Search,
   Shield,
   ShieldCheck,
   Sun,
@@ -24,8 +28,9 @@ import {
 } from 'lucide-react';
 import { api, getRememberedLog, setClientActor } from './lib/api.ts';
 import { CloudDynastyEmblem } from './components/CloudDynastyEmblem.tsx';
-import { BrandArchitectureView } from './components/BrandArchitectureView.tsx';
+import { CommandPalette } from './components/CommandPalette.tsx';
 import type { DailyLogWithIssues, RoleMeta } from './lib/api.ts';
+import type { SiteIntelligenceReport } from './lib/intelligenceEngine.ts';
 import { DEFAULT_PAYROLL_POLICY, ROLE_LABELS } from './lib/models.ts';
 import type {
   AuditEvent,
@@ -49,12 +54,32 @@ import type {
 import type { DashboardMetrics } from './lib/service.ts';
 import type { ExportBundle } from './lib/exportEngine.ts';
 import { DashboardView } from './components/DashboardView.tsx';
-import { OcrIntakeView } from './components/OcrIntakeView.tsx';
-import { AssistantView } from './components/AssistantView.tsx';
-import { CostsView, ProjectsView } from './components/ProjectsCostsView.tsx';
-import { OperationsView } from './components/OperationsView.tsx';
-import { GovernanceView } from './components/GovernanceView.tsx';
 import { ExportPanel } from './components/ExportPanel.tsx';
+
+const OcrIntakeView = lazy(() =>
+  import('./components/OcrIntakeView.tsx').then((m) => ({ default: m.OcrIntakeView })),
+);
+const AssistantView = lazy(() =>
+  import('./components/AssistantView.tsx').then((m) => ({ default: m.AssistantView })),
+);
+const IntelligenceView = lazy(() =>
+  import('./components/IntelligenceView.tsx').then((m) => ({ default: m.IntelligenceView })),
+);
+const ProjectsView = lazy(() =>
+  import('./components/ProjectsCostsView.tsx').then((m) => ({ default: m.ProjectsView })),
+);
+const CostsView = lazy(() =>
+  import('./components/ProjectsCostsView.tsx').then((m) => ({ default: m.CostsView })),
+);
+const OperationsView = lazy(() =>
+  import('./components/OperationsView.tsx').then((m) => ({ default: m.OperationsView })),
+);
+const GovernanceView = lazy(() =>
+  import('./components/GovernanceView.tsx').then((m) => ({ default: m.GovernanceView })),
+);
+const BrandArchitectureView = lazy(() =>
+  import('./components/BrandArchitectureView.tsx').then((m) => ({ default: m.BrandArchitectureView })),
+);
 import { VoiceInputButton } from './components/VoiceInputButton.tsx';
 import { OfflineSyncBar } from './components/OfflineSyncBar.tsx';
 import { suggestCostCodes } from './lib/costCodeSuggest.ts';
@@ -68,6 +93,7 @@ import type { OfflineLogDraft } from './lib/offlineQueue.ts';
 
 type NavView =
   | 'dashboard'
+  | 'intelligence'
   | 'logs'
   | 'ingest'
   | 'assistant'
@@ -81,6 +107,7 @@ type NavView =
 
 const NAV_ITEMS: Array<{ id: NavView; label: string; icon: typeof BarChart3 }> = [
   { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+  { id: 'intelligence', label: 'Intelligence', icon: Activity },
   { id: 'logs', label: 'Daily Logs', icon: ClipboardList },
   { id: 'ingest', label: 'OCR Intake', icon: ScanText },
   { id: 'assistant', label: 'Site Assistant', icon: MessageSquareText },
@@ -95,10 +122,11 @@ const NAV_ITEMS: Array<{ id: NavView; label: string; icon: typeof BarChart3 }> =
 
 const VIEW_LABELS: Record<NavView, string> = {
   dashboard: 'Executive Dashboard',
+  intelligence: 'Site Intelligence',
   logs: 'Daily Site Logs',
   ingest: 'OCR & Paper Intake',
   assistant: 'Construction Site Assistant',
-  projects: 'Projects & Milestones',
+  projects: 'Projects & Schedule',
   costs: 'Cost Management & Policy',
   workforce: 'Workforce Roster',
   operations: 'Safety, Equipment & Materials',
@@ -110,11 +138,24 @@ const VIEW_LABELS: Record<NavView, string> = {
 export default function App() {
   const [view, setView] = useState<NavView>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [isDark, setIsDark] = useState(true);
   const [activeRole, setActiveRole] = useState<UserRole>('super_admin');
   const [projectFilter, setProjectFilter] = useState<string>('');
   const [dashDateFrom, setDashDateFrom] = useState<string>('');
   const [dashDateTo, setDashDateTo] = useState<string>('');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -140,6 +181,7 @@ export default function App() {
   const [policy, setPolicy] = useState<PayrollPolicy>(DEFAULT_PAYROLL_POLICY);
 
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [intelligence, setIntelligence] = useState<SiteIntelligenceReport | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [milestones, setMilestones] = useState<ProjectMilestone[]>([]);
   const [logs, setLogs] = useState<DailyLogWithIssues[]>([]);
@@ -219,6 +261,7 @@ export default function App() {
         const [
           metaRes,
           dashRes,
+          intelRes,
           projRes,
           logsRes,
           ccRes,
@@ -235,6 +278,7 @@ export default function App() {
             date_from: df || undefined,
             date_to: dt || undefined,
           }),
+          api.getIntelligence(pf || undefined),
           api.listProjects(),
           api.listLogs(pf || undefined),
           api.listCostCodes(),
@@ -266,6 +310,7 @@ export default function App() {
         setTemplates(safeTemplates);
         if (metaRes?.payroll_policy) setPolicy(metaRes.payroll_policy);
         setMetrics(dashRes?.metrics ?? null);
+        setIntelligence(intelRes?.intelligence ?? null);
         setProjects(safeProjects);
         setMilestones(safeMilestones);
         setLogs(safeLogs);
@@ -416,8 +461,16 @@ export default function App() {
       prev.map((l) => (l.log_id === log.log_id ? { ...log, validation_issues: nextIssues } : l)),
     );
     try {
-      const dash = await api.getDashboard({ project_id: projectFilter || undefined });
+      const [dash, intel] = await Promise.all([
+        api.getDashboard({
+          project_id: projectFilter || undefined,
+          date_from: dashDateFrom || undefined,
+          date_to: dashDateTo || undefined,
+        }),
+        api.getIntelligence(projectFilter || undefined),
+      ]);
       setMetrics(dash.metrics);
+      setIntelligence(intel.intelligence);
     } catch {
       // non-fatal
     }
@@ -625,8 +678,16 @@ export default function App() {
       setWkClass('');
       setWkUnion('');
       setWkRate('');
-      const dash = await api.getDashboard({ project_id: projectFilter || undefined });
+      const [dash, intel] = await Promise.all([
+        api.getDashboard({
+          project_id: projectFilter || undefined,
+          date_from: dashDateFrom || undefined,
+          date_to: dashDateTo || undefined,
+        }),
+        api.getIntelligence(projectFilter || undefined),
+      ]);
       setMetrics(dash.metrics);
+      setIntelligence(intel.intelligence);
       notify('success', `Saved worker ${res.worker.name}.`);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Could not save worker.');
@@ -638,24 +699,54 @@ export default function App() {
     setMobileMenuOpen(false);
   };
 
-  const renderSidebarContent = () => (
-    <div className="flex h-full flex-col justify-between p-4">
+  const renderSidebarContent = (collapsed = false) => (
+    <div className="flex h-full flex-col justify-between p-3">
       <div>
-        <button
-          type="button"
-          onClick={() => navigate('brand')}
-          className="mb-6 flex w-full items-center gap-3 px-2 pt-1 text-left transition hover:opacity-90"
-        >
-          <CloudDynastyEmblem size={36} className="shrink-0" />
-          <div className="min-w-0">
-            <div className="truncate font-heading text-base font-semibold tracking-[0.12em] text-[var(--cd-text)]">
-              SITELOG BRIDGE
-            </div>
-            <p className="font-label text-[9px] tracking-[0.18em] text-[var(--cd-accent)]">
-              CLOUD DYNASTY
-            </p>
+        <div className={`mb-5 flex items-center ${collapsed ? 'justify-center' : 'justify-between gap-2 px-2'} pt-1`}>
+          <button
+            type="button"
+            onClick={() => navigate('brand')}
+            className="flex min-w-0 items-center gap-3 text-left transition hover:opacity-90"
+            title="SITELOG BRIDGE — Cloud Dynasty"
+          >
+            <CloudDynastyEmblem size={collapsed ? 32 : 36} className="shrink-0" />
+            {!collapsed && (
+              <div className="min-w-0">
+                <div className="truncate font-heading text-base font-semibold tracking-[0.12em] text-[var(--cd-text)]">
+                  SITELOG BRIDGE
+                </div>
+                <p className="font-label text-[9px] tracking-[0.18em] text-[var(--cd-accent)]">
+                  CLOUD DYNASTY
+                </p>
+              </div>
+            )}
+          </button>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              className="hidden rounded-lg p-1 text-[var(--cd-text-muted)] hover:bg-[var(--cd-surface-subtle)] hover:text-[var(--cd-text)] lg:block"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {collapsed && (
+          <div className="mb-3 hidden justify-center lg:flex">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              className="rounded-lg p-1.5 text-[var(--cd-text-muted)] hover:bg-[var(--cd-surface-subtle)] hover:text-[var(--cd-text)]"
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
           </div>
-        </button>
+        )}
 
         <nav className="space-y-0.5">
           {NAV_ITEMS.map((item) => {
@@ -667,28 +758,32 @@ export default function App() {
                 type="button"
                 data-active={active ? 'true' : 'false'}
                 onClick={() => navigate(item.id)}
-                className={`cd-nav-link flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
+                title={collapsed ? item.label : undefined}
+                aria-label={item.label}
+                className={`cd-nav-link flex w-full items-center ${collapsed ? 'justify-center px-2' : 'gap-2.5 px-3'} rounded-lg py-2 text-xs font-medium whitespace-nowrap ${
                   active
                     ? 'bg-[var(--cd-accent-bg)] text-[var(--cd-text)]'
                     : 'text-[var(--cd-text-secondary)] hover:bg-[var(--cd-surface-subtle)] hover:text-[var(--cd-text)]'
                 }`}
               >
                 <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--cd-accent)]' : 'text-[var(--cd-text-muted)]'}`} />
-                <span>{item.label}</span>
+                {!collapsed && <span>{item.label}</span>}
               </button>
             );
           })}
         </nav>
       </div>
 
-      <div className="border-t border-[var(--cd-border)] px-2 pt-4">
-        <p className="font-display text-sm italic text-[var(--cd-text-secondary)]">
-          Beyond Boundaries. Beyond Time.
-        </p>
-        <p className="mt-1 font-label text-[9px] tracking-[0.14em] text-[var(--cd-text-muted)]">
-          ONE ETERNAL DYNASTY
-        </p>
-      </div>
+      {!collapsed && (
+        <div className="border-t border-[var(--cd-border)] px-2 pt-4">
+          <p className="font-display text-sm italic text-[var(--cd-text-secondary)]">
+            Beyond Boundaries. Beyond Time.
+          </p>
+          <p className="mt-1 font-label text-[9px] tracking-[0.14em] text-[var(--cd-text-muted)]">
+            ONE ETERNAL DYNASTY
+          </p>
+        </div>
+      )}
     </div>
   );
 
@@ -705,9 +800,9 @@ export default function App() {
   return (
     <div className="flex min-h-screen bg-[var(--cd-bg)] text-[var(--cd-text)]">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-60 shrink-0 border-r border-[var(--cd-border)] bg-[var(--cd-sidebar)] lg:block">
+      <aside className={`hidden shrink-0 border-r border-[var(--cd-border)] bg-[var(--cd-sidebar)] transition-all duration-200 lg:block ${sidebarCollapsed ? 'w-[68px]' : 'w-60'}`}>
         <div className="sticky top-0 h-screen overflow-y-auto">
-          {renderSidebarContent()}
+          {renderSidebarContent(sidebarCollapsed)}
         </div>
       </aside>
 
@@ -788,6 +883,17 @@ export default function App() {
             </select>
             <button
               type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="hidden items-center gap-2 rounded-lg border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2.5 py-1.5 font-label text-xs text-[var(--cd-text-muted)] transition hover:border-[var(--cd-accent)] hover:text-[var(--cd-text)] md:inline-flex"
+              aria-label="Open command palette"
+              title="Quick jump (Ctrl+K / Cmd+K)"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Search</span>
+              <span className="text-[10px] opacity-70">⌘K</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setIsDark((d) => !d)}
               className="rounded-lg border border-[var(--cd-border)] p-2 text-[var(--cd-text-secondary)] transition hover:border-[var(--cd-accent)] hover:text-[var(--cd-text)]"
               aria-label="Toggle color theme"
@@ -864,59 +970,83 @@ export default function App() {
               }}
               onNavigate={navigate}
             />
+          ) : view === 'intelligence' ? (
+            <Suspense fallback={<div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-xs text-[var(--cd-text-muted)]">Loading Site Intelligence...</div>}>
+              <IntelligenceView
+                report={intelligence}
+                currency={policy.currency}
+                onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
+                onNavigate={navigate}
+              />
+            </Suspense>
           ) : view === 'ingest' ? (
-            <OcrIntakeView
-              projects={projects}
-              workers={workers}
-              aiConfigured={aiConfigured}
-              onLogCreated={(logId, msg) => {
-                refreshWorkspace(logId).then(() => {
-                  setView('logs');
-                  notify('success', msg);
-                });
-              }}
-              onNotify={notify}
-            />
+            <Suspense fallback={<div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-xs text-[var(--cd-text-muted)]">Loading OCR Intake...</div>}>
+              <OcrIntakeView
+                projects={projects}
+                workers={workers}
+                aiConfigured={aiConfigured}
+                onLogCreated={(logId, msg) => {
+                  refreshWorkspace(logId).then(() => {
+                    setView('logs');
+                    notify('success', msg);
+                  });
+                }}
+                onNotify={notify}
+              />
+            </Suspense>
           ) : view === 'assistant' ? (
-            <AssistantView projects={projects} aiConfigured={aiConfigured} />
+            <Suspense fallback={<div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-xs text-[var(--cd-text-muted)]">Loading Site Assistant...</div>}>
+              <AssistantView projects={projects} aiConfigured={aiConfigured} />
+            </Suspense>
           ) : view === 'projects' ? (
-            <ProjectsView
-              projects={projects}
-              milestones={milestones}
-              currency={policy.currency}
-              onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
-              onNotify={notify}
-            />
+            <Suspense fallback={<div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-xs text-[var(--cd-text-muted)]">Loading Projects &amp; Schedule...</div>}>
+              <ProjectsView
+                projects={projects}
+                milestones={milestones}
+                currency={policy.currency}
+                onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
+                onNotify={notify}
+              />
+            </Suspense>
           ) : view === 'costs' ? (
-            <CostsView
-              projects={projects}
-              costCodes={costCodes}
-              budgets={budgets}
-              expenses={expenses}
-              policy={policy}
-              onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
-              onNotify={notify}
-            />
+            <Suspense fallback={<div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-xs text-[var(--cd-text-muted)]">Loading Costs &amp; Policy...</div>}>
+              <CostsView
+                projects={projects}
+                costCodes={costCodes}
+                budgets={budgets}
+                expenses={expenses}
+                varianceRows={intelligence?.cost_code_variance}
+                policy={policy}
+                onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
+                onNotify={notify}
+              />
+            </Suspense>
           ) : view === 'operations' ? (
-            <OperationsView
-              projects={projects}
-              safetyRecords={safetyRecords}
-              equipment={equipment}
-              materials={materials}
-              onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
-              onNotify={notify}
-            />
+            <Suspense fallback={<div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-xs text-[var(--cd-text-muted)]">Loading Operations...</div>}>
+              <OperationsView
+                projects={projects}
+                safetyRecords={safetyRecords}
+                equipment={equipment}
+                materials={materials}
+                onRefresh={() => refreshWorkspace(selectedLogId || undefined)}
+                onNotify={notify}
+              />
+            </Suspense>
           ) : view === 'brand' ? (
-            <BrandArchitectureView onNavigate={navigate} />
+            <Suspense fallback={<div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-xs text-[var(--cd-text-muted)]">Loading Brand Architecture...</div>}>
+              <BrandArchitectureView onNavigate={navigate} />
+            </Suspense>
           ) : view === 'governance' ? (
-            <GovernanceView
-              events={auditEvents}
-              exportHistory={exportHistory}
-              templates={templates}
-              roles={roles}
-              activeRole={activeRole}
-              onChangeRole={handleRoleChange}
-            />
+            <Suspense fallback={<div className="rounded-xl border border-[var(--cd-border)] bg-[var(--cd-surface)] p-10 text-center text-xs text-[var(--cd-text-muted)]">Loading Governance...</div>}>
+              <GovernanceView
+                events={auditEvents}
+                exportHistory={exportHistory}
+                templates={templates}
+                roles={roles}
+                activeRole={activeRole}
+                onChangeRole={handleRoleChange}
+              />
+            </Suspense>
           ) : view === 'codes' ? (
             <div className="space-y-5">
               <form
@@ -1578,6 +1708,25 @@ export default function App() {
           exported={selectedLog.status === 'exported'}
         />
       )}
+
+      {/* Command Palette (Ctrl/Cmd+K) */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        navItems={NAV_ITEMS}
+        projects={projects}
+        logs={logs}
+        workers={workers}
+        costCodes={costCodes}
+        isDark={isDark}
+        onNavigate={navigate}
+        onOpenLog={(id) => {
+          setView('logs');
+          handleSelectLog(id);
+        }}
+        onNewLog={() => setShowNewLogModal(true)}
+        onToggleTheme={() => setIsDark((d) => !d)}
+      />
     </div>
   );
 }

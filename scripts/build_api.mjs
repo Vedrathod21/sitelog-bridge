@@ -198,6 +198,7 @@ fs.writeFileSync(
           headers: {
             'X-Content-Type-Options': 'nosniff',
             'Referrer-Policy': 'strict-origin-when-cross-origin',
+            'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
           },
           continue: true,
         },

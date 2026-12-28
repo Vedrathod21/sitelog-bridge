@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Calendar, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type {
   CostCode,
@@ -10,6 +10,7 @@ import type {
   ProjectMilestone,
 } from '../lib/models.ts';
 import { formatCurrency } from '../lib/models.ts';
+import type { CostCodeVarianceRow } from '../lib/intelligenceEngine.ts';
 
 interface ProjectsViewProps {
   projects: Project[];
@@ -36,8 +37,36 @@ export function ProjectsView({
   const [mProject, setMProject] = useState(projects[0]?.project_id || '');
   const [mTitle, setMTitle] = useState('');
   const [mOwner, setMOwner] = useState('');
+  const [mStart, setMStart] = useState('');
   const [mDue, setMDue] = useState('');
+  const [mDep, setMDep] = useState('');
   const [confirmDeleteMilestoneId, setConfirmDeleteMilestoneId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (projects.length === 0) return;
+    if (!projects.some((p) => p.project_id === mProject)) {
+      setMProject(projects[0].project_id);
+    }
+  }, [projects, mProject]);
+
+  const ganttBounds = useMemo(() => {
+    const dated = milestones.filter((m) => m.due_date || m.start_date);
+    if (dated.length === 0) return null;
+    const msTimes: number[] = [];
+    for (const m of dated) {
+      const s = m.start_date || m.due_date;
+      const e = m.due_date || m.start_date || s;
+      const st = Date.parse(s);
+      const et = Date.parse(e);
+      if (Number.isFinite(st)) msTimes.push(st);
+      if (Number.isFinite(et)) msTimes.push(et);
+    }
+    if (msTimes.length === 0) return null;
+    const minTs = Math.min(...msTimes);
+    const maxTs = Math.max(...msTimes);
+    const span = Math.max(maxTs - minTs, 7 * 24 * 60 * 60 * 1000);
+    return { minTs, span, dated };
+  }, [milestones]);
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,13 +102,17 @@ export function ProjectsView({
         project_id: mProject,
         title: mTitle.trim(),
         owner: mOwner.trim(),
+        start_date: mStart || undefined,
         due_date: mDue,
+        depends_on: mDep ? [mDep] : undefined,
         status: 'in_progress',
         progress_pct: 0,
       });
       setMTitle('');
       setMOwner('');
+      setMStart('');
       setMDue('');
+      setMDep('');
       await onRefresh();
       onNotify('success', 'Milestone added.');
     } catch (err) {
@@ -164,26 +197,87 @@ export function ProjectsView({
           </h3>
         </div>
         <form onSubmit={handleAddMilestone} className="grid grid-cols-1 gap-3 border-b border-[var(--cd-border)] bg-[var(--cd-surface-subtle)] p-4 sm:grid-cols-12 sm:items-end">
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Project</label>
             <select value={mProject} onChange={(e) => setMProject(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--cd-text)]">
               {projects.map((p) => (
                 <option key={p.project_id} value={p.project_id}>{p.project_id}</option>
               ))}
             </select>
           </div>
-          <div className="sm:col-span-4">
-            <input value={mTitle} onChange={(e) => setMTitle(e.target.value)} placeholder="Milestone title (e.g. Level 3 Deck Pour)" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-3 py-1.5 text-xs text-[var(--cd-text)]" />
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Milestone Title</label>
+            <input value={mTitle} onChange={(e) => setMTitle(e.target.value)} placeholder="e.g. Level 3 Deck Pour" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-3 py-1.5 text-xs text-[var(--cd-text)]" />
           </div>
           <div className="sm:col-span-2">
+            <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Owner</label>
             <input value={mOwner} onChange={(e) => setMOwner(e.target.value)} placeholder="Owner" className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-3 py-1.5 text-xs text-[var(--cd-text)]" />
           </div>
           <div className="sm:col-span-2">
+            <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Start Date</label>
+            <input type="date" value={mStart} onChange={(e) => setMStart(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 text-xs text-[var(--cd-text)]" />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Due Date</label>
             <input type="date" value={mDue} onChange={(e) => setMDue(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2 py-1.5 text-xs text-[var(--cd-text)]" />
           </div>
           <div className="sm:col-span-1">
             <button type="submit" className="w-full rounded-lg bg-[#c8a96b] px-3 py-1.5 text-xs font-semibold text-[#030509]">Add</button>
           </div>
+          {milestones.length > 0 && (
+            <div className="sm:col-span-4">
+              <label className="mb-1 block text-[10px] text-[var(--cd-text-muted)]">Depends On (Optional)</label>
+              <select value={mDep} onChange={(e) => setMDep(e.target.value)} className="w-full rounded-lg border border-[var(--cd-border)] bg-[var(--cd-surface)] px-2.5 py-1.5 text-xs text-[var(--cd-text)]">
+                <option value="">None</option>
+                {milestones.map((ms) => (
+                  <option key={ms.milestone_id} value={ms.milestone_id}>
+                    {ms.project_id} · {ms.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </form>
+        {ganttBounds && (
+          <div className="border-b border-[var(--cd-border)] px-5 py-4">
+            <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-[var(--cd-text)]">
+              <Calendar className="h-3.5 w-3.5 text-[var(--cd-accent)]" />
+              Schedule Timeline (Gantt)
+            </div>
+            <div className="space-y-2.5">
+              {ganttBounds.dated.map((m) => {
+                const startTs = Date.parse(m.start_date || m.due_date);
+                const endTs = Date.parse(m.due_date || m.start_date || '');
+                const safeStart = Number.isFinite(startTs) ? startTs : ganttBounds.minTs;
+                const safeEnd = Number.isFinite(endTs) && endTs >= safeStart ? endTs : safeStart + 24 * 60 * 60 * 1000;
+                const leftPct = Math.max(0, Math.min(96, ((safeStart - ganttBounds.minTs) / ganttBounds.span) * 100));
+                const widthPct = Math.max(4, Math.min(100 - leftPct, ((safeEnd - safeStart) / ganttBounds.span) * 100));
+                const barCls =
+                  m.status === 'completed'
+                    ? 'bg-emerald-500/80'
+                    : m.status === 'delayed'
+                      ? 'bg-red-500/80'
+                      : m.status === 'in_progress'
+                        ? 'bg-[#c8a96b]'
+                        : 'bg-[#315d91]/80';
+                return (
+                  <div key={`gantt-${m.milestone_id}`} className="grid grid-cols-12 items-center gap-3 text-[11px]">
+                    <div className="col-span-4 truncate text-[var(--cd-text-secondary)] sm:col-span-3">
+                      <span className="font-medium text-[var(--cd-text)]">{m.title}</span>
+                    </div>
+                    <div className="relative col-span-8 h-5 rounded bg-[var(--cd-surface-subtle)] sm:col-span-9">
+                      <div
+                        className={`absolute top-1 h-3 rounded ${barCls}`}
+                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                        title={`${m.start_date || m.due_date} → ${m.due_date || m.start_date} (${m.status})`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="divide-y divide-[var(--cd-border)]">
           {milestones.length === 0 ? (
             <div className="px-5 py-8 text-center text-xs text-[var(--cd-text-muted)]">No milestones scheduled yet.</div>
@@ -193,15 +287,23 @@ export function ProjectsView({
                 <div>
                   <span className="font-medium text-[var(--cd-text)]">{m.title}</span>
                   <span className="ml-2 font-mono text-[11px] text-[var(--cd-text-muted)]">
-                    {m.project_id} · {m.owner || 'Unassigned'} · due {m.due_date || '—'}
+                    {m.project_id} · {m.owner || 'Unassigned'}
+                    {m.start_date ? ` · start ${m.start_date}` : ''} · due {m.due_date || '—'}
+                    {m.depends_on && m.depends_on.length > 0 ? ` · deps:${m.depends_on.length}` : ''}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <select
                     value={m.status}
                     onChange={async (e) => {
-                      await api.updateMilestone(m.milestone_id, { status: e.target.value as ProjectMilestone['status'] });
-                      await onRefresh();
+                      const nextStatus = e.target.value as ProjectMilestone['status'];
+                      try {
+                        await api.updateMilestone(m.milestone_id, { status: nextStatus });
+                        await onRefresh();
+                        onNotify('success', 'Milestone status updated.');
+                      } catch (err) {
+                        onNotify('error', err instanceof Error ? err.message : 'Failed to update milestone.');
+                      }
                     }}
                     className="rounded border border-[var(--cd-border)] bg-[var(--cd-bg)] px-2 py-1 text-[11px] text-[var(--cd-text)]"
                   >
@@ -215,10 +317,14 @@ export function ProjectsView({
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.deleteMilestone(m.milestone_id);
-                          setConfirmDeleteMilestoneId(null);
-                          await onRefresh();
-                          onNotify('success', 'Milestone removed.');
+                          try {
+                            await api.deleteMilestone(m.milestone_id);
+                            setConfirmDeleteMilestoneId(null);
+                            await onRefresh();
+                            onNotify('success', 'Milestone removed.');
+                          } catch (err) {
+                            onNotify('error', err instanceof Error ? err.message : 'Failed to remove milestone.');
+                          }
                         }}
                         className="rounded border border-red-500/60 bg-red-500/15 px-2 py-0.5 text-[10px] font-medium text-red-400"
                       >
@@ -257,6 +363,7 @@ interface CostsViewProps {
   costCodes: CostCode[];
   budgets: CostCodeBudget[];
   expenses: ProjectExpense[];
+  varianceRows?: CostCodeVarianceRow[];
   policy: PayrollPolicy;
   onRefresh: () => Promise<void>;
   onNotify: (kind: 'success' | 'error', text: string) => void;
@@ -267,6 +374,7 @@ export function CostsView({
   costCodes,
   budgets,
   expenses,
+  varianceRows,
   policy,
   onRefresh,
   onNotify,
@@ -288,6 +396,27 @@ export function CostsView({
   const [exDesc, setExDesc] = useState('');
   const [exAmount, setExAmount] = useState('');
   const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOtMult(String(policy.ot_multiplier));
+    setDtMult(String(policy.dt_multiplier));
+    setWarnHrs(String(policy.warning_daily_hours));
+    setHardHrs(String(policy.hard_daily_limit));
+  }, [policy.ot_multiplier, policy.dt_multiplier, policy.warning_daily_hours, policy.hard_daily_limit]);
+
+  useEffect(() => {
+    if (projects.length === 0) return;
+    const valid = new Set(projects.map((p) => p.project_id));
+    if (!valid.has(bProject)) setBProject(projects[0].project_id);
+    if (!valid.has(exProject)) setExProject(projects[0].project_id);
+  }, [projects, bProject, exProject]);
+
+  useEffect(() => {
+    if (costCodes.length === 0) return;
+    const validCodes = new Set(costCodes.map((c) => c.code));
+    if (!validCodes.has(bCode)) setBCode(costCodes[0].code);
+    if (!validCodes.has(exCode)) setExCode(costCodes[0].code);
+  }, [costCodes, bCode, exCode]);
 
   const handleSavePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -410,9 +539,16 @@ export function CostsView({
             <div className="px-5 py-8 text-center text-[var(--cd-text-muted)]">No cost-code budgets configured yet.</div>
           ) : (
             budgets.map((b) => {
-              const spentCents = expenses
-                .filter((x) => x.project_id === b.project_id && x.cost_code === b.cost_code)
-                .reduce((acc, x) => acc + x.amount_cents, 0);
+              const vRow = varianceRows?.find(
+                (v) => v.project_id === b.project_id && v.cost_code === b.cost_code,
+              );
+              const expenseCents =
+                vRow?.expense_cents ??
+                expenses
+                  .filter((x) => x.project_id === b.project_id && x.cost_code === b.cost_code)
+                  .reduce((acc, x) => acc + x.amount_cents, 0);
+              const laborCents = vRow?.labor_cost_cents ?? null;
+              const spentCents = expenseCents + (laborCents ?? 0);
               const varianceCents = b.budget_cents - spentCents;
               const utilPct =
                 b.budget_cents > 0 ? Math.round((spentCents / b.budget_cents) * 100) : null;
@@ -427,8 +563,9 @@ export function CostsView({
                     </span>
                   </div>
                   <div className="font-mono text-[11px] tabular-nums text-[var(--cd-text-secondary)]">
-                    Budget {formatCurrency(b.budget_cents, policy.currency)} · Expenses{' '}
-                    {formatCurrency(spentCents, policy.currency)} ·{' '}
+                    Budget {formatCurrency(b.budget_cents, policy.currency)} · Exp{' '}
+                    {formatCurrency(expenseCents, policy.currency)}
+                    {laborCents !== null ? ` · Labor ${formatCurrency(laborCents, policy.currency)}` : ''} ·{' '}
                     <span className={varianceCents < 0 ? 'text-red-400' : 'text-emerald-500'}>
                       {varianceCents < 0 ? 'Over ' : 'Rem '}
                       {formatCurrency(Math.abs(varianceCents), policy.currency)}
@@ -501,10 +638,14 @@ export function CostsView({
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.deleteExpense(ex.expense_id);
-                          setConfirmDeleteExpenseId(null);
-                          await onRefresh();
-                          onNotify('success', 'Expense deleted.');
+                          try {
+                            await api.deleteExpense(ex.expense_id);
+                            setConfirmDeleteExpenseId(null);
+                            await onRefresh();
+                            onNotify('success', 'Expense deleted.');
+                          } catch (err) {
+                            onNotify('error', err instanceof Error ? err.message : 'Failed to delete expense.');
+                          }
                         }}
                         className="rounded border border-red-500/60 bg-red-500/15 px-2 py-0.5 text-[10px] font-medium text-red-400"
                       >
